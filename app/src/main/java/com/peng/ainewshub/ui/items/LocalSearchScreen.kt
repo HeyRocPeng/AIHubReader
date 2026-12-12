@@ -35,8 +35,9 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.outlined.SearchOff
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material3.Icon
 import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -53,8 +54,11 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -71,6 +75,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.anim.sharedSearchBounds
+import com.peng.ainewshub.ui.anim.sharedSearchIcon
 import com.peng.ainewshub.data.repo.SearchIndexRepository
 import com.peng.ainewshub.data.db.SearchItemEntity
 import com.peng.ainewshub.ui.EmptyState
@@ -121,9 +126,22 @@ fun LocalSearchScreen(
     onBack: () -> Unit,
     onOpenUrl: (String, String, String) -> Unit,
     onOpenTrends: () -> Unit,
-    listState: LazyListState
+    listState: LazyListState,
+    /** 入场转场落位后再自动聚焦输入框,避免软键盘动画与共享搜索容器展开抢帧。 */
+    enterSettled: Boolean = true
 ) {
     var text by rememberSaveable { mutableStateOf(initialQuery) }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
+    // 仅空词首次进入自动弹键盘:带初始词进入或从结果页/转屏返回时不打扰浏览
+    var hasAutoFocused by rememberSaveable { mutableStateOf(initialQuery.isNotBlank()) }
+    LaunchedEffect(enterSettled) {
+        if (enterSettled && !hasAutoFocused && text.isEmpty()) {
+            hasAutoFocused = true
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
 
     // 查询输入:150ms 防抖(索引小查询快,无需 300ms;仍避免每键一查);
     // 用已恢复的 text 初始化 query —— 返回本页或带词进入时首帧即出结果,无 150ms 闪烁
@@ -202,10 +220,14 @@ fun LocalSearchScreen(
         topBar = {
             LocalSearchTopBar(
                 text = text,
+                focusRequester = focusRequester,
                 onTextChange = { text = it },
                 onSearch = { submitSearch(text) },
                 onClear = { text = "" },
-                onBack = onBack
+                onBack = {
+                    keyboardController?.hide()
+                    onBack()
+                }
             )
         }
     ) { padding ->
@@ -564,15 +586,17 @@ private fun WordChip(
 @Composable
 private fun LocalSearchTopBar(
     text: String,
+    focusRequester: FocusRequester,
     onTextChange: (String) -> Unit,
     onSearch: () -> Unit,
     onClear: () -> Unit,
     onBack: () -> Unit
 ) {
+    val cs = MaterialTheme.colorScheme
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.surface)
+            .background(cs.surface)
             .statusBarsPadding()
     ) {
         Row(
@@ -591,22 +615,30 @@ private fun LocalSearchTopBar(
                     .height(40.dp)
                     .sharedSearchBounds()
                     .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.surfaceContainerLow)
-                    .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, CircleShape)
-                    .padding(horizontal = 12.dp),
+                    .background(cs.surfaceContainerLow)
+                    .border(0.8.dp, cs.outlineVariant, CircleShape)
+                    .padding(start = 12.dp, end = if (text.isNotEmpty()) 2.dp else 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = null,
+                    tint = cs.onSurfaceVariant,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .sharedSearchIcon()
+                )
                 Spacer(Modifier.width(8.dp))
                 BasicTextField(
                     value = text,
                     onValueChange = onTextChange,
                     singleLine = true,
                     textStyle = TextStyle(
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = cs.onSurface,
                         fontSize = MaterialTheme.typography.bodyMedium.fontSize,
                         lineHeight = MaterialTheme.typography.bodyMedium.lineHeight
                     ),
-                    cursorBrush = SolidColor(MaterialTheme.colorScheme.primary),
+                    cursorBrush = SolidColor(cs.primary),
                     keyboardOptions = KeyboardOptions(
                         capitalization = KeyboardCapitalization.None,
                         imeAction = ImeAction.Search
@@ -618,13 +650,15 @@ private fun LocalSearchTopBar(
                                 Text(
                                     text = stringResource(R.string.local_search_hint),
                                     style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    color = cs.onSurfaceVariant
                                 )
                             }
                             inner()
                         }
                     },
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .focusRequester(focusRequester)
                 )
                 if (text.isNotEmpty()) {
                     Spacer(Modifier.width(6.dp))
@@ -644,7 +678,7 @@ private fun LocalSearchTopBar(
                         Text(
                             text = "×",
                             style = AppText.body,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = cs.onSurfaceVariant
                         )
                     }
                 }
@@ -652,7 +686,7 @@ private fun LocalSearchTopBar(
         }
         androidx.compose.material3.HorizontalDivider(
             thickness = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = AppAlpha.hairlineOverlay)
+            color = cs.outlineVariant.copy(alpha = AppAlpha.hairlineOverlay)
         )
     }
 }

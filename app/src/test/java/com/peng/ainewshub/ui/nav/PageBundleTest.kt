@@ -4,7 +4,9 @@ import android.os.Bundle
 import com.peng.ainewshub.data.model.HackerNewsStory
 import com.peng.ainewshub.ui.anim.PageNavStyle
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -113,5 +115,23 @@ class PageBundleTest {
         assertEquals(PageNavStyle.PUSH, Page.Web("https://e.com", "t").navStyle)
         assertEquals(PageNavStyle.PUSH, Page.Settings.navStyle)
         assertEquals(PageNavStyle.PUSH, Page.FeaturedHub.navStyle)
+        assertEquals(PageNavStyle.PUSH, Page.LocalSearch().navStyle)
+    }
+
+    @Test
+    fun `根页与本地搜索直连才命中共享搜索容器转场`() {
+        val root = Screen.RootShell
+        val search = Screen.Secondary(Page.LocalSearch(), stateKey = 1L)
+        val searchWithQuery = Screen.Secondary(Page.LocalSearch("DeepSeek"), stateKey = 2L)
+        val hotwords = Screen.Secondary(Page.Hotwords, stateKey = 3L)
+        val web = Screen.Secondary(Page.Web("https://e.com", "t"), stateKey = 4L)
+        val more = Screen.Secondary(Page.More, stateKey = 5L)
+
+        assertTrue(isRootSearchTransition(root, search))
+        assertTrue(isRootSearchTransition(search, root))
+        assertTrue(isRootSearchTransition(root, searchWithQuery))
+        assertFalse(isRootSearchTransition(hotwords, searchWithQuery))
+        assertFalse(isRootSearchTransition(search, web))
+        assertFalse(isRootSearchTransition(root, more))
     }
 }

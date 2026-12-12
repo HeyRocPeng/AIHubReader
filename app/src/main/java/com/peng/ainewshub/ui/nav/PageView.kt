@@ -133,14 +133,15 @@ internal fun PageView(
             deferWebViewMount = !enterSettled
         )
         is Page.LocalSearch -> LocalSearchScreen(
-            // 带词进入(热词/词云入口):首帧自动查询;今天页浮动块入口为空串
+            // 带词进入(热词/词云入口):首帧自动查询;今天页搜索入口为空串(转场落位后自动聚焦键盘)
             initialQuery = page.initialQuery,
             onBack = onBack,
             // 结果直达 WebView;source 标签传条目自身来源(见 LocalSearchScreen)
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             // 热词栏行尾「完整榜单 ›」→ 热词页
             onOpenTrends = { nav.push(Page.Hotwords) },
-            listState = rememberLazyListState()
+            listState = rememberLazyListState(),
+            enterSettled = enterSettled
         )
         Page.Settings -> SettingsScreen(
             themeMode = display.prefs.themeMode,

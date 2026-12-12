@@ -56,6 +56,7 @@ import com.peng.ainewshub.ui.anim.LocalSharedTransitionScope
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.anim.pageTransition
 import com.peng.ainewshub.ui.anim.predictivePopTransition
+import com.peng.ainewshub.ui.anim.searchContainerTransition
 import com.peng.ainewshub.ui.components.FeedItemQuickActionSheet
 import com.peng.ainewshub.ui.components.FeedQuickActionItem
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
@@ -456,11 +457,9 @@ internal fun AiNewsHubApp(
                 animationSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)
             )
             nav.pop()
-            seekMode = false
         } catch (e: kotlinx.coroutines.CancellationException) {
-            // 手势取消:先复位 seekMode(避免回弹期间新导航误用 predictive 规格),
-            // 再以无过冲弹簧自然回弹到当前页(NonCancellable 保证回弹动画不被取消打断)
-            seekMode = false
+            // 手势取消:以无过冲弹簧自然回弹到当前页(NonCancellable 保证回弹动画不被取消打断);
+            // 回弹全程保持 seekMode=true,防止中途重新激活共享容器转场引发闪现
             withContext(NonCancellable) {
                 navTransitionState.animateTo(
                     targetState = from,
@@ -471,6 +470,8 @@ internal fun AiNewsHubApp(
                 )
             }
             throw e
+        } finally {
+            seekMode = false
         }
     }
 
@@ -531,23 +532,26 @@ internal fun AiNewsHubApp(
             Box(modifier = Modifier.fillMaxSize()) {
                 SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
-                        LocalSharedTransitionScope provides this,
+                        // 预测返回拖动与取消回弹期间关闭共享容器,让整页(含搜索栏)1:1 跟手剥离,
+                        // 避免搜索框脱离缩小的页面浮空乱飞。
+                        LocalSharedTransitionScope provides if (seekMode) null else this,
                         LocalFeedQuickAction provides onFeedQuickAction
                     ) {
                         navTransition.AnimatedContent(
                             transitionSpec = {
                                 // 转场策略由页面自身声明的 navStyle + 导航方向驱动,集中配置于
-                                // pageTransition()/predictivePopTransition()。
-                                // 加新页面时只需在该 Page 上标注 PageNavStyle,无需改这里。
-                                // 预测返回手势期间(seekMode)切换为跟手的 predictive 规格。
-                                if (seekMode) {
-                                    predictivePopTransition(
+                                // pageTransition()/predictivePopTransition()/searchContainerTransition()。
+                                // 预测返回手势期间(seekMode)切换为跟手的 predictive 规格;
+                                // 根页 ↔ 本地搜索直连转场改用容器伴随淡化,避免整页 PUSH 横推与共享搜索框打架。
+                                when {
+                                    seekMode -> predictivePopTransition(
                                         enter = targetState.navStyle,
                                         exit = initialState.navStyle,
                                         swipeEdge = backSwipeEdge
                                     )
-                                } else {
-                                    pageTransition(
+                                    isRootSearchTransition(initialState, targetState) ->
+                                        searchContainerTransition(back = nav.isNavigatingBack)
+                                    else -> pageTransition(
                                         enter = targetState.navStyle,
                                         exit = initialState.navStyle,
                                         back = nav.isNavigatingBack
@@ -659,3 +663,12 @@ internal fun AiNewsHubApp(
         }
     }
 }
+
+/**
+ * 判断本次顶层换页是否为「根页(今天) ↔ 本地搜索」直连转场。
+ * 仅此直连路径存在共享搜索容器([com.peng.ainewshub.ui.anim.sharedSearchBounds]),
+ * 其余入口(热词 / 词云 → 本地搜索、本地搜索 → WebView)仍走标准 PUSH 转场。
+ */
+internal fun isRootSearchTransition(initial: Screen, target: Screen): Boolean =
+    (initial is Screen.RootShell && target is Screen.Secondary && target.page is Page.LocalSearch) ||
+        (target is Screen.RootShell && initial is Screen.Secondary && initial.page is Page.LocalSearch)

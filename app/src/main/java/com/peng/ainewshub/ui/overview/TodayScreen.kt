@@ -1,6 +1,8 @@
 package com.peng.ainewshub.ui.overview
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -9,6 +11,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +26,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -54,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -72,6 +78,7 @@ import com.peng.ainewshub.ui.SummaryViewModel
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.anim.sharedSearchBounds
+import com.peng.ainewshub.ui.anim.sharedSearchIcon
 import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.FloatingBlock
 import com.peng.ainewshub.ui.components.FloatingBlockCell
@@ -253,6 +260,16 @@ private fun TodayMasthead(
     onOpenMore: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
+    val searchInteraction = remember { MutableInteractionSource() }
+    val searchPressed by searchInteraction.collectIsPressedAsState()
+    val searchScale by animateFloatAsState(
+        targetValue = if (searchPressed) 0.92f else 1f,
+        animationSpec = spring(
+            dampingRatio = Motion.SPRING_POP_DAMPING,
+            stiffness = Motion.SPRING_STIFFNESS
+        ),
+        label = "today_search_scale"
+    )
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -262,7 +279,8 @@ private fun TodayMasthead(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp),
+                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column(modifier = Modifier.weight(1f)) {
@@ -278,7 +296,44 @@ private fun TodayMasthead(
                     )
                 }
             }
-            Spacer(Modifier.width(12.dp))
+            Spacer(Modifier.width(8.dp))
+            // 独立圆形搜索按钮:与本地搜索页顶栏搜索框同款 CircleShape + surfaceContainerLow +
+            // 0.8dp outlineVariant 描边,共享容器展开时从 36dp 圆钮无缝伸展为全宽搜索栏。
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .width(42.dp)
+                    .height(44.dp)
+                    .clickable(
+                        interactionSource = searchInteraction,
+                        indication = null,
+                        onClick = onOpenSearch
+                    )
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .sharedSearchBounds()
+                        .graphicsLayer {
+                            scaleX = searchScale
+                            scaleY = searchScale
+                        }
+                        .clip(CircleShape)
+                        .background(cs.surfaceContainerLow)
+                        .border(0.8.dp, cs.outlineVariant, CircleShape)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Search,
+                        contentDescription = stringResource(R.string.common_search),
+                        tint = cs.onSurface,
+                        modifier = Modifier
+                            .size(18.dp)
+                            .sharedSearchIcon()
+                    )
+                }
+            }
+            Spacer(Modifier.width(5.dp))
             Row(
                 modifier = Modifier
                     .height(36.dp)
@@ -287,27 +342,6 @@ private fun TodayMasthead(
                     .border(0.8.dp, cs.outlineVariant, CircleShape),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .sharedSearchBounds()
-                        .width(38.dp)
-                        .height(36.dp)
-                        .clickable(onClick = onOpenSearch)
-                ) {
-                    Icon(
-                        imageVector = Icons.Outlined.Search,
-                        contentDescription = stringResource(R.string.common_search),
-                        tint = cs.onSurface,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(0.8.dp)
-                        .height(16.dp)
-                        .background(cs.outlineVariant)
-                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier

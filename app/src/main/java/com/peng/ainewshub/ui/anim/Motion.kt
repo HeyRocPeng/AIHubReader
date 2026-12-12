@@ -170,9 +170,28 @@ fun contentRevealTransition(): ContentTransform = ContentTransform(
     sizeTransform = SizeTransform(clip = false)
 )
 
+/**
+ * 首页搜索入口 ↔ 本地搜索页的容器展开伴随转场(常规点击进入 / 普通返回,非预测返回)。
+ *
+ * 与通用 [pageTransition] 不同:此处不做整屏横向 PUSH 位移,避免搜索框共享容器向左展开的同时
+ * 整页从右侧横推造成双轨道打架。整页采用干净淡入/淡出,让 [sharedSearchBounds] 与
+ * [sharedSearchIcon] 成为唯一空间轨迹。
+ */
+fun searchContainerTransition(back: Boolean = false): ContentTransform =
+    if (back) {
+        ContentTransform(
+            targetContentEnter = fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)),
+            initialContentExit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
+            targetContentZIndex = -1f
+        )
+    } else {
+        fadeIn(tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)) togetherWith
+            fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel))
+    }
+
 // ===== 共享容器转场(SharedTransition)=====
 
-/** 顶层 [SharedTransitionScope],由 `AiNewsHubApp` 注入;预览或单测缺省为 null 时自动退化为无共享过渡。 */
+/** 顶层 [SharedTransitionScope],由 `AiNewsHubApp` 注入;预览、单测或预测返回手势期间缺省为 null 时自动退化为无共享过渡。 */
 @OptIn(ExperimentalSharedTransitionApi::class)
 val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { null }
 
@@ -180,10 +199,14 @@ val LocalSharedTransitionScope = compositionLocalOf<SharedTransitionScope?> { nu
 val LocalAnimatedVisibilityScope = compositionLocalOf<AnimatedVisibilityScope?> { null }
 
 private const val SHARED_KEY_SEARCH_BAR = "search_bar_container"
+private const val SHARED_KEY_SEARCH_ICON = "search_bar_icon"
 
 /**
  * 首页搜索入口 ↔ 本地搜索页搜索框 的共享容器展开修饰符。
- * 未处于共享容器宿主内时原样返回,不影响独立预览与测试。
+ *
+ * 使用 [SharedTransitionScope.ResizeMode.RemeasureToBounds] 重测宽高而非缩放拉伸,
+ * 保证 36dp 圆胶囊展开为全宽 40dp 搜索框期间描边、圆角与内部文案零畸变;
+ * 时长对齐 [searchContainerTransition] 的 [Motion.MEDIUM](300ms)。
  */
 @OptIn(ExperimentalSharedTransitionApi::class)
 @Composable
@@ -194,10 +217,32 @@ fun Modifier.sharedSearchBounds(): Modifier {
         this@sharedSearchBounds.sharedBounds(
             sharedContentState = rememberSharedContentState(key = SHARED_KEY_SEARCH_BAR),
             animatedVisibilityScope = visibilityScope,
+            enter = fadeIn(tween(Motion.SHORT, easing = Motion.EmphasizedDecel)),
+            exit = fadeOut(tween(Motion.SHORT, easing = Motion.EmphasizedAccel)),
             boundsTransform = { _, _ ->
-                tween(durationMillis = Motion.LONG, easing = Motion.EmphasizedDecel)
+                tween(durationMillis = Motion.MEDIUM, easing = Motion.EmphasizedDecel)
             },
+            resizeMode = SharedTransitionScope.ResizeMode.RemeasureToBounds,
             clipInOverlayDuringTransition = OverlayClip(CircleShape)
+        )
+    }
+}
+
+/**
+ * 首页搜索图标 ↔ 本地搜索框左端图标 的共享元素修饰符,让放大镜随容器展开同步滑移落位。
+ */
+@OptIn(ExperimentalSharedTransitionApi::class)
+@Composable
+fun Modifier.sharedSearchIcon(): Modifier {
+    val sharedScope = LocalSharedTransitionScope.current ?: return this
+    val visibilityScope = LocalAnimatedVisibilityScope.current ?: return this
+    return with(sharedScope) {
+        this@sharedSearchIcon.sharedElement(
+            state = rememberSharedContentState(key = SHARED_KEY_SEARCH_ICON),
+            animatedVisibilityScope = visibilityScope,
+            boundsTransform = { _, _ ->
+                tween(durationMillis = Motion.MEDIUM, easing = Motion.EmphasizedDecel)
+            }
         )
     }
 }
