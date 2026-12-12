@@ -277,7 +277,7 @@ private fun BreakingLeadRow(
     }
     val sourceTitle = SummaryRepository.titleOf(context, entry.source)
     val sourceAccent = sourceAccentOf(entry.source)
-    val bodyText = entry.breakingReason.ifBlank { entry.comment }
+    val bodyText = entry.comment.ifBlank { entry.breakingReason }
 
     Column(
         modifier = Modifier
@@ -541,10 +541,7 @@ internal fun TopEntryRow(
             overflow = TextOverflow.Ellipsis
         )
         // 第 3 行:2 行无衬线短评
-        val bodyText = when {
-            entry.breaking && entry.breakingReason.isNotBlank() -> entry.breakingReason
-            else -> entry.comment
-        }
+        val bodyText = entry.comment.ifBlank { entry.breakingReason }
         if (bodyText.isNotBlank()) {
             Spacer(Modifier.height(5.dp))
             Text(
