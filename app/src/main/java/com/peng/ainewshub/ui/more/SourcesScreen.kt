@@ -1,9 +1,11 @@
 package com.peng.ainewshub.ui.more
 
+import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -17,7 +19,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.DragHandle
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -48,10 +51,10 @@ import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import kotlinx.coroutines.launch
 import org.burnoutcrew.reorderable.ReorderableItem
-import org.burnoutcrew.reorderable.detectReorder
 import org.burnoutcrew.reorderable.detectReorderAfterLongPress
 import org.burnoutcrew.reorderable.rememberReorderableLazyListState
 import com.peng.ainewshub.data.prefs.SettingsStore
@@ -182,6 +185,7 @@ fun SourcesScreen(
                             title = meta.title,
                             subtitle = meta.subtitle,
                             horizontalPadding = 14.dp,
+                            showChevron = false,
                             leading = {
                                 Box(
                                     modifier = Modifier
@@ -196,18 +200,26 @@ fun SourcesScreen(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
                                     if (stale != null) StaleBadge(stale)
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(36.dp)
-                                            .detectReorder(reorderState)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.DragHandle,
-                                            contentDescription = null,
-                                            tint = cs.onSurfaceVariant,
-                                            modifier = Modifier.size(18.dp)
-                                        )
+                                    Crossfade(
+                                        targetState = isDragging,
+                                        animationSpec = tween(durationMillis = Motion.SHORT),
+                                        label = "source_trailing_icon"
+                                    ) { dragging ->
+                                        if (dragging) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.DragIndicator,
+                                                contentDescription = null,
+                                                tint = cs.primary.copy(alpha = AppAlpha.primaryEmphasis),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        } else {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                                                contentDescription = null,
+                                                tint = cs.onSurfaceVariant.copy(alpha = AppAlpha.hairlineOverlay),
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
                                     }
                                 }
                             },
@@ -227,17 +239,16 @@ fun SourcesScreen(
 @Composable
 private fun StaleBadge(days: Int) {
     val cs = MaterialTheme.colorScheme
-    Row(
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(2.dp)
-    ) {
-        Text(
-            text = stringResource(
-                R.string.source_stale_badge,
-                pluralStringResource(R.plurals.source_stale_days, days, days)
-            ),
-            style = AppText.caption,
-            color = cs.error
-        )
-    }
+    Text(
+        text = stringResource(
+            R.string.source_stale_badge,
+            pluralStringResource(R.plurals.source_stale_days, days, days)
+        ),
+        style = AppText.caption,
+        color = cs.error,
+        modifier = Modifier
+            .clip(CircleShape)
+            .background(cs.error.copy(alpha = AppAlpha.badgeOverlay))
+            .padding(horizontal = 7.dp, vertical = 2.dp)
+    )
 }

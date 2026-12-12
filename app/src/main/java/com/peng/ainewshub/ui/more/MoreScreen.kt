@@ -285,6 +285,7 @@ internal fun MenuRow(
     leading: (@Composable () -> Unit)? = null,
     trailing: (@Composable () -> Unit)? = null,
     horizontalPadding: Dp = 18.dp,
+    showChevron: Boolean = true,
     onClick: () -> Unit
 ) {
     val cs = MaterialTheme.colorScheme
@@ -317,11 +318,13 @@ internal fun MenuRow(
             Spacer(Modifier.width(8.dp))
             trailing()
         }
-        Spacer(Modifier.width(8.dp))
-        Text(
-            text = "›",
-            style = MaterialTheme.typography.titleMedium,
-            color = cs.onSurfaceVariant
-        )
+        if (showChevron) {
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text = "›",
+                style = MaterialTheme.typography.titleMedium,
+                color = cs.onSurfaceVariant
+            )
+        }
     }
 }
