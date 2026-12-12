@@ -18,6 +18,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.theme.TrackingSection
@@ -54,17 +55,21 @@ fun SectionHeader(
     accent: Color = MaterialTheme.colorScheme.primary,
     showAccent: Boolean = true,
     large: Boolean = false,
+    singleLine: Boolean = false,
     contentPadding: PaddingValues? = null,
     trailing: @Composable (RowScope.() -> Unit)? = null
 ) {
     val padding = contentPadding
         ?: PaddingValues(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 6.dp)
+    val maxLines = if (singleLine) 1 else Int.MAX_VALUE
+    val overflow = if (singleLine) TextOverflow.Ellipsis else TextOverflow.Clip
     Row(
         modifier = modifier
             .fillMaxWidth()
             .padding(padding),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        val titleModifier = if (trailing != null) Modifier.weight(1f) else Modifier
         if (showAccent) {
             // 左竖条 —— 章节强调锚点(大节头 15dp 高,小节 12dp)
             Box(
@@ -80,7 +85,10 @@ fun SectionHeader(
             Text(
                 text = title,
                 style = AppText.sectionHead,
-                color = MaterialTheme.colorScheme.onSurface
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = maxLines,
+                overflow = overflow,
+                modifier = titleModifier
             )
         } else {
             Text(
@@ -88,11 +96,14 @@ fun SectionHeader(
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface,
-                letterSpacing = TrackingSection
+                letterSpacing = TrackingSection,
+                maxLines = maxLines,
+                overflow = overflow,
+                modifier = titleModifier
             )
         }
         if (trailing != null) {
-            Spacer(Modifier.weight(1f))
+            Spacer(Modifier.width(8.dp))
             trailing()
         }
     }

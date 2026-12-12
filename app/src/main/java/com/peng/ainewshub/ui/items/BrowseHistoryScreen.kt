@@ -1,5 +1,6 @@
 package com.peng.ainewshub.ui.items
 
+import android.content.Context
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -23,33 +25,40 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.shape.ZeroCornerSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.DeleteOutline
-import com.peng.ainewshub.ui.components.AppDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
-import androidx.compose.material3.rememberSwipeToDismissBoxState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -58,7 +67,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import android.content.Context
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.db.BrowseHistoryEntity
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
@@ -66,37 +74,37 @@ import com.peng.ainewshub.ui.BrowseHistoryViewModel
 import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
+import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
+import com.peng.ainewshub.ui.components.DampedSwipeActionBox
+import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
+import com.peng.ainewshub.ui.components.SectionHeader
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
+import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
-import com.peng.ainewshub.ui.components.SectionHeader
-import com.peng.ainewshub.ui.components.archiveDateLabel
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
 /**
  * 浏览历史屏 —— 记录所有经 openUrl 打开过的网页。
  *
- * 数据来自 [BrowseHistoryRepository](Room),ViewModel 用搜索词 + 分组开关合并流。
- *
- * 交互:
- *  - 顶栏右上:按域名/按时间分组切换 / 清空全部
- *  - 列表项:字母占位块 + 标题 + host·来源·相对时间,点击重新打开(自动计数+1)
- *  - 左滑单条删除,行淡出、下方行平滑上移;撤销走全局轻提示胶囊(顶部)
- *  - 按域名分组时,同 host 聚合,加 section header
- *  - 空态:复用 [EmptyState]
- *
- * @param repo 由 MainActivity 注入的进程级仓库单例
- * @param onBack 返回
- * @param onOpenUrl (url, title, source) —— 重打开时 source 透传实体上的旧值
+ * 视觉与交互（纸墨「同组聚合纸卡」形态）：
+ *  - 顶部「时间 / 域名」分段胶囊随列表滚走，释放滚动阅读视口；
+ *  - 时间组与域名组均走 `stickyHeader` 吸顶，实底遮罩 + 吸顶态平滑淡入底部发丝线，
+ *    点击吸顶头平滑滚回该组顶部（同时拦截点击穿透）；
+ *  - 同一分组下的多条记录以首/中/尾圆角拼合为一张完整纸卡，组内以发丝线分隔，
+ *    保留 `LazyColumn` 虚拟化、`animateItem` 退场动画与 `DampedSwipeActionBox` 阻尼左滑删除；
+ *  - 单条采用「眉标（站点色点/来源/时刻）+ 通栏标题 + 按需续读进度/复访次数」排版。
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -117,7 +125,17 @@ fun BrowseHistoryScreen(
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
+    var lastGroupByHost by rememberSaveable { mutableStateOf(groupByHost) }
     val context = LocalContext.current
+    val cs = MaterialTheme.colorScheme
+
+    // 仅在用户主动切换「时间 / 域名」模式时回到顶部，从 WebView 返回时保留原滚动位置
+    LaunchedEffect(groupByHost) {
+        if (lastGroupByHost != groupByHost) {
+            lastGroupByHost = groupByHost
+            listState.scrollToItem(0)
+        }
+    }
 
     if (showClearDialog) {
         AppDialog(
@@ -135,7 +153,7 @@ fun BrowseHistoryScreen(
             Text(
                 text = pluralStringResource(R.plurals.history_clear_dialog_message, count, count),
                 style = AppText.body,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+                color = cs.onSurfaceVariant
             )
         }
     }
@@ -146,9 +164,30 @@ fun BrowseHistoryScreen(
             AppTopBar(
                 title = stringResource(R.string.history_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
+                titleContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = stringResource(R.string.history_title),
+                            style = AppText.titleSection,
+                            fontSize = AppTopBarDefaults.secondaryTitleFontSize,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (count > 0) {
+                            Text(
+                                text = count.toString(),
+                                style = AppText.caption,
+                                color = cs.onSurfaceVariant
+                            )
+                        }
+                    }
+                },
                 navigationIcon = { TopBarBackButton(onClick = onBack) },
                 actions = {
-                    // 清空(有数据时才显示):中性圆形垃圾桶图标,与左侧返回键镜像对称
                     if (history.isNotEmpty()) {
                         TopBarIconButton(
                             onClick = { showClearDialog = true },
@@ -167,27 +206,21 @@ fun BrowseHistoryScreen(
                     subtitle = stringResource(R.string.history_empty_subtitle),
                 )
             } else {
-                // 分组切换器下沉到内容区顶部:轨道 + 浮动胶囊(与设置页分段控件同源)
-                HistoryGroupSegmentBar(
-                    groupByHost = groupByHost,
-                    onSelectGroupByHost = { target ->
-                        if (target != groupByHost) vm.toggleGroupByHost()
-                    }
-                )
                 HistoryList(
                     items = history,
                     groupByHost = groupByHost,
                     hasMore = hasMore,
                     listState = listState,
+                    onSelectGroupByHost = { target ->
+                        if (target != groupByHost) vm.toggleGroupByHost()
+                    },
                     onClick = { e -> onOpenUrl(e.url, e.title, e.source) },
                     onSwipeDelete = { e ->
                         vm.delete(e.url)
-                        // 撤销走全局顶部胶囊(与全 App 轻提示同宿主;此前为页底 Snackbar)
                         UiToasts.show(
                             context.getString(R.string.history_deleted),
                             context.getString(R.string.history_undo)
                         ) {
-                            // 撤销 = 原样恢复实体(保留原 visitCount/visitedAt,不新增访问)
                             vm.restore(e)
                         }
                     },
@@ -198,7 +231,7 @@ fun BrowseHistoryScreen(
     }
 }
 
-/** 浏览历史顶部「时间 / 域名」分段胶囊切换条 —— 与收藏页筛选条同构、与设置页分段器同源。 */
+/** 浏览历史顶部「时间 / 域名」分段胶囊切换条 —— 随列表滚走，与设置页分段器同源。 */
 @Composable
 private fun HistoryGroupSegmentBar(
     groupByHost: Boolean,
@@ -209,7 +242,7 @@ private fun HistoryGroupSegmentBar(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 4.dp)
+            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
             .clip(CircleShape)
             .background(cs.surfaceContainerHigh)
             .border(0.8.dp, cs.outlineVariant, CircleShape)
@@ -298,18 +331,31 @@ private fun LoadMoreFooter(hasMore: Boolean) {
     }
 }
 
+private data class HistoryGroup(
+    val key: String,
+    val title: String,
+    val hostForAccent: String?,
+    val items: List<BrowseHistoryEntity>,
+    val headerIndex: Int
+)
+
+private enum class GroupedCardPosition {
+    SINGLE, FIRST, MIDDLE, LAST
+}
+
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryList(
     items: List<BrowseHistoryEntity>,
     groupByHost: Boolean,
     hasMore: Boolean,
     listState: LazyListState,
+    onSelectGroupByHost: (Boolean) -> Unit,
     onClick: (BrowseHistoryEntity) -> Unit,
     onSwipeDelete: (BrowseHistoryEntity) -> Unit,
     onLoadMore: () -> Unit
 ) {
-    // 滚动接近底部时加载下一页:最后一个可见项索引 >= 总数 - 阈值,且还有更多
-    val reachedBottom by remember {
+    val reachedBottom by remember(listState) {
         derivedStateOf {
             val lastVisible = listState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: 0
             val total = listState.layoutInfo.totalItemsCount
@@ -320,85 +366,167 @@ private fun HistoryList(
         if (reachedBottom && hasMore) onLoadMore()
     }
 
-    // 按 host 或按日期分组(均保留组内时间倒序)
     val context = LocalContext.current
-    val groupedByHost = remember(items, groupByHost) {
-        if (groupByHost) items.groupBy { it.host } else emptyMap()
-    }
-    val groupedByDay = remember(items, groupByHost) {
-        if (!groupByHost) {
-            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
-            items.groupBy { fmt.format(Date(it.visitedAt)) }
-        } else emptyMap()
-    }
+    val cs = MaterialTheme.colorScheme
+    val scope = rememberCoroutineScope()
 
-    LazyColumn(
-        state = listState,
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(vertical = 8.dp)
-    ) {
-        if (groupByHost) {
-            groupedByHost.forEach { (host, group) ->
-                item(key = "header_$host") {
-                    SectionHeader(title = host)
-                }
-                items(items = group, key = { e -> "g:${e.url}" }) { e ->
-                    HistoryRow(
-                        entity = e,
-                        showHost = false, // 分组头已显示 host,行内不再重复
-                        onClick = { onClick(e) },
-                        onSwipeDelete = { onSwipeDelete(e) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
-                            placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
-                        )
-                    )
-                }
-            }
+    val groups = remember(items, groupByHost, context) {
+        val rawGroups: List<Triple<String, String, List<BrowseHistoryEntity>>> = if (groupByHost) {
+            items.groupBy { it.host }.map { (host, list) -> Triple("host_$host", host, list) }
         } else {
-            groupedByDay.forEach { (dayKey, group) ->
-                item(key = "day_$dayKey") {
-                    SectionHeader(title = archiveDateLabel(context, dayKey))
-                }
-                items(items = group, key = { e -> "t:${e.url}" }) { e ->
-                    HistoryRow(
-                        entity = e,
-                        showHost = true,
-                        onClick = { onClick(e) },
-                        onSwipeDelete = { onSwipeDelete(e) },
-                        modifier = Modifier.animateItem(
-                            fadeInSpec = null,
-                            fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
-                            placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
-                        )
-                    )
-                }
+            val fmt = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+            items.groupBy { fmt.format(Date(it.visitedAt)) }.map { (dayKey, list) ->
+                Triple("day_$dayKey", archiveDateLabel(context, dayKey), list)
             }
         }
+        // 索引 0 为顶部随滚分段条，故首个分组头从索引 1 开始
+        var cursor = 1
+        rawGroups.map { (key, title, list) ->
+            val headerIdx = cursor
+            cursor += 1 + list.size
+            HistoryGroup(
+                key = key,
+                title = title,
+                hostForAccent = if (groupByHost) list.firstOrNull()?.host else null,
+                items = list,
+                headerIndex = headerIdx
+            )
+        }
+    }
 
-        // 底部加载指示:还有更多时显示转圈,已到末页显示"没有更多了"
-        if (items.isNotEmpty()) {
-            item(key = "footer") {
-                LoadMoreFooter(hasMore = hasMore)
+    // 按分组模式重建 LazyColumn 子树：切「时间 / 域名」时零旧卡片乱飞与淡出重叠，
+    // 同模式内删除单条时保留 animateItem 平滑收起动画。
+    key(groupByHost) {
+        LazyColumn(
+            state = listState,
+            modifier = Modifier.fillMaxSize(),
+            // top 必须为 0，否则 stickyHeader 会在 top 留缝漏出滚过的卡片
+            contentPadding = PaddingValues(bottom = 12.dp)
+        ) {
+            item(key = "segment_bar", contentType = "segment_bar") {
+                HistoryGroupSegmentBar(
+                    groupByHost = groupByHost,
+                    onSelectGroupByHost = onSelectGroupByHost
+                )
+            }
+
+            groups.forEach { group ->
+                val accentColor = group.hostForAccent?.let { hostAccent(it, cs).second } ?: cs.primary
+                stickyHeader(key = "sticky_${group.key}", contentType = "sticky_header") {
+                    StickyHistoryHeader(
+                        title = group.title,
+                        count = group.items.size,
+                        accent = accentColor,
+                        headerIndex = group.headerIndex,
+                        listState = listState,
+                        onClick = {
+                            scope.launch { listState.animateScrollToItem(group.headerIndex) }
+                        }
+                    )
+                }
+
+                val itemPrefix = if (groupByHost) "g:" else "t:"
+                itemsIndexed(
+                    items = group.items,
+                    key = { _, e -> "$itemPrefix${e.url}" },
+                    contentType = { _, _ -> "history_row" }
+                ) { index, entity ->
+                    val position = when {
+                        group.items.size == 1 -> GroupedCardPosition.SINGLE
+                        index == 0 -> GroupedCardPosition.FIRST
+                        index == group.items.lastIndex -> GroupedCardPosition.LAST
+                        else -> GroupedCardPosition.MIDDLE
+                    }
+                    HistoryRow(
+                        entity = entity,
+                        groupByHost = groupByHost,
+                        position = position,
+                        onClick = { onClick(entity) },
+                        onSwipeDelete = { onSwipeDelete(entity) },
+                        modifier = Modifier.animateItem(
+                            fadeInSpec = null,
+                            fadeOutSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedAccel),
+                            placementSpec = spring(stiffness = Motion.SPRING_STIFFNESS)
+                        )
+                    )
+                }
+            }
+
+            if (items.isNotEmpty()) {
+                item(key = "footer", contentType = "footer") {
+                    LoadMoreFooter(hasMore = hasMore)
+                }
             }
         }
     }
 }
 
 /**
- * 单条历史行 —— 可左滑删除。
- *
- * 视觉:
- *  - 左:48dp 圆角块,底色按 host 哈希取三档强调色之一(12% alpha),中央 host 首字母大写
- *  - 标题(titleMedium/SemiBold,2 行省略)
- *  - 副行:host(可选) · 来源 · 相对时间;末尾 visitCount>1 时 ×N 徽章
+ * 吸顶分组头 —— 实底页面色遮罩 + 吸顶态平滑淡入底部发丝线。
+ * 点击平滑滚回该组顶部，同时拦截点击防止穿透触发底层卡片。
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
+@Composable
+private fun StickyHistoryHeader(
+    title: String,
+    count: Int,
+    accent: Color,
+    headerIndex: Int,
+    listState: LazyListState,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    val isStuck by remember(listState, headerIndex) {
+        derivedStateOf {
+            val firstIdx = listState.firstVisibleItemIndex
+            val firstOffset = listState.firstVisibleItemScrollOffset
+            firstIdx > headerIndex || (firstIdx == headerIndex && firstOffset > 0)
+        }
+    }
+    val dividerColor by animateColorAsState(
+        targetValue = if (isStuck) cs.outlineVariant else Color.Transparent,
+        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+        label = "sticky_header_divider"
+    )
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(functionalPageColor())
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onClick
+            )
+    ) {
+        SectionHeader(
+            title = title,
+            accent = accent,
+            singleLine = true,
+            contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 11.dp, bottom = 8.dp),
+            trailing = {
+                Text(
+                    text = count.toString(),
+                    style = AppText.caption,
+                    color = cs.onSurfaceVariant
+                )
+            }
+        )
+        HorizontalDivider(
+            thickness = 0.5.dp,
+            color = dividerColor
+        )
+    }
+}
+
+/**
+ * 单条历史行 —— 参与「同组聚合纸卡」首/中/尾拼接，支持阻尼左滑删除与长按快捷操作。
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun HistoryRow(
     entity: BrowseHistoryEntity,
-    showHost: Boolean,
+    groupByHost: Boolean,
+    position: GroupedCardPosition,
     onClick: () -> Unit,
     onSwipeDelete: () -> Unit,
     modifier: Modifier = Modifier
@@ -407,43 +535,58 @@ private fun HistoryRow(
     val context = LocalContext.current
     val haptics = rememberHaptics()
     val onQuickAction = LocalFeedQuickAction.current
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = {
-            if (it == SwipeToDismissBoxValue.EndToStart) {
-                // 删除真正提交的那一刻给确认触感(半程回弹不震)
-                haptics.confirm()
-                onSwipeDelete()
-                true
-            } else false
-        },
-        positionalThreshold = { distance -> distance * 0.5f }
-    )
 
-    SwipeToDismissBox(
-        state = dismissState,
-        modifier = modifier
-            .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(MaterialTheme.shapes.medium)
-            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium),
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(cs.errorContainer)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Text(
-                    text = stringResource(R.string.history_delete),
-                    style = AppText.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onErrorContainer
-                )
-            }
+    val baseShape = MaterialTheme.shapes.medium as? RoundedCornerShape ?: RoundedCornerShape(12.dp)
+    val rowShape = remember(position, baseShape) {
+        when (position) {
+            GroupedCardPosition.SINGLE -> baseShape
+            GroupedCardPosition.FIRST -> RoundedCornerShape(
+                topStart = baseShape.topStart,
+                topEnd = baseShape.topEnd,
+                bottomStart = ZeroCornerSize,
+                bottomEnd = ZeroCornerSize
+            )
+            GroupedCardPosition.MIDDLE -> RectangleShape
+            GroupedCardPosition.LAST -> RoundedCornerShape(
+                topStart = ZeroCornerSize,
+                topEnd = ZeroCornerSize,
+                bottomStart = baseShape.bottomStart,
+                bottomEnd = baseShape.bottomEnd
+            )
+        }
+    }
+
+    val outerPadding = when (position) {
+        GroupedCardPosition.SINGLE -> PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 8.dp)
+        GroupedCardPosition.FIRST -> PaddingValues(start = 16.dp, end = 16.dp, top = 2.dp, bottom = 0.dp)
+        GroupedCardPosition.MIDDLE -> PaddingValues(horizontal = 16.dp)
+        GroupedCardPosition.LAST -> PaddingValues(start = 16.dp, end = 16.dp, top = 0.dp, bottom = 8.dp)
+    }
+
+    val borderModifier = if (position == GroupedCardPosition.SINGLE) {
+        Modifier.border(BorderStroke(1.dp, cs.outlineVariant), baseShape)
+    } else {
+        Modifier.groupedCardBorder(
+            position = position,
+            baseShape = baseShape,
+            borderColor = cs.outlineVariant
+        )
+    }
+
+    DampedSwipeActionBox(
+        actionLabel = stringResource(R.string.history_delete),
+        activeContainerColor = cs.errorContainer,
+        activeContentColor = cs.onErrorContainer,
+        onTrigger = {
+            haptics.confirm()
+            onSwipeDelete()
         },
-        enableDismissFromStartToEnd = false
+        modifier = modifier
+            .padding(outerPadding)
+            .clip(rowShape)
+            .then(borderModifier)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(functionalCardColor())
@@ -455,63 +598,166 @@ private fun HistoryRow(
                         { act(entity.url, entity.title, entity.source.orEmpty()) }
                     }
                 )
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.Top,
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 字母占位块:host 首字母大写 + 按 host 哈希选色
-            val (tileBg, tileFg) = hostAccent(host = entity.host, cs = cs)
-            Box(
-                modifier = Modifier
-                    .size(40.dp)
-                    .clip(MaterialTheme.shapes.small)
-                    .background(tileBg.copy(alpha = AppAlpha.badgeOverlay)),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = entity.host.firstOrNull()?.uppercase() ?: "?",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = tileFg
-                )
+            // 同组非首条：顶部画发丝线分隔，与聚合纸卡边界融为一体
+            if (position == GroupedCardPosition.MIDDLE || position == GroupedCardPosition.LAST) {
+                HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
             }
 
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 14.dp, vertical = 11.dp)
+            ) {
+                // 第一层（眉标）：站点/来源/时间
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (!groupByHost) {
+                            if (entity.host.isNotBlank()) {
+                                val (_, dotColor) = hostAccent(host = entity.host, cs = cs)
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(dotColor)
+                                )
+                                MetaText(entity.host, modifier = Modifier.weight(1f, fill = false))
+                            }
+                            if (!entity.source.isNullOrBlank() && entity.source != entity.host) {
+                                if (entity.host.isNotBlank()) MetaDot()
+                                MetaText(entity.source)
+                            }
+                        } else {
+                            if (!entity.source.isNullOrBlank()) {
+                                MetaText(entity.source, modifier = Modifier.weight(1f, fill = false))
+                                MetaDot()
+                            }
+                            MetaText(formatDateTimeForHost(context, entity.visitedAt))
+                        }
+                    }
+
+                    if (!groupByHost) {
+                        MetaText(formatTimeInDay(context, entity.visitedAt))
+                    }
+                }
+
+                Spacer(Modifier.height(5.dp))
+
+                // 第二层（主体）：通栏标题，最多两行
                 Text(
                     text = entity.title,
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.onSurface,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.fillMaxWidth()
                 )
-                Spacer(Modifier.height(4.dp))
-                // 副行:host · 来源 · 相对时间,弱色
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    if (showHost && entity.host.isNotBlank()) {
-                        MetaText(entity.host, modifier = Modifier.weight(1f, fill = false))
-                        MetaDot()
-                    }
-                    if (!entity.source.isNullOrBlank()) {
-                        MetaText(entity.source)
-                        MetaDot()
-                    }
-                    MetaText(formatRelativeAgo(context, entity.visitedAt))
-                    if (entity.visitCount > 1) {
-                        Spacer(Modifier.width(2.dp))
-                        VisitBadge(count = entity.visitCount)
-                    }
-                    // 阅读进度徽章:深浅适中才显示(太浅/读完不标),提示可「继续上次阅读」
-                    if (entity.progress in 8..92) {
-                        Spacer(Modifier.width(2.dp))
-                        ProgressBadge(percent = entity.progress)
+
+                // 第三层（按需状态行）：仅在有续读进度或复访次数时展示，普通单次记录保持极简两层
+                val showProgress = entity.progress in 8..92
+                val showVisits = entity.visitCount > 1
+                if (showProgress || showVisits) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (showProgress) {
+                            ProgressIndicatorInline(percent = entity.progress)
+                        }
+                        if (showVisits) {
+                            VisitBadge(count = entity.visitCount)
+                        }
                     }
                 }
             }
         }
+    }
+}
+
+/**
+ * 为聚合纸卡内的首/中/尾条目绘制连续的 1dp 外轮廓（首条不画底边、中间条只画左右边、尾条不画顶边），
+ * 避免相邻条之间出现双倍粗边界线。
+ */
+private fun Modifier.groupedCardBorder(
+    position: GroupedCardPosition,
+    baseShape: RoundedCornerShape,
+    borderColor: Color
+): Modifier = drawWithContent {
+    drawContent()
+    val strokePx = 1.dp.toPx()
+    val half = strokePx / 2f
+    val w = size.width
+    val h = size.height
+    when (position) {
+        GroupedCardPosition.MIDDLE -> {
+            drawLine(borderColor, Offset(half, 0f), Offset(half, h), strokeWidth = strokePx)
+            drawLine(borderColor, Offset(w - half, 0f), Offset(w - half, h), strokeWidth = strokePx)
+        }
+        GroupedCardPosition.FIRST -> {
+            val rTL = baseShape.topStart.toPx(size, this).coerceAtMost(minOf(w, h) / 2f)
+            val rTR = baseShape.topEnd.toPx(size, this).coerceAtMost(minOf(w, h) / 2f)
+            val path = Path().apply {
+                moveTo(half, h)
+                lineTo(half, rTL + half)
+                if (rTL > 0f) {
+                    arcTo(
+                        rect = Rect(half, half, half + rTL * 2f, half + rTL * 2f),
+                        startAngleDegrees = 180f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false
+                    )
+                }
+                lineTo(w - rTR - half, half)
+                if (rTR > 0f) {
+                    arcTo(
+                        rect = Rect(w - half - rTR * 2f, half, w - half, half + rTR * 2f),
+                        startAngleDegrees = 270f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false
+                    )
+                }
+                lineTo(w - half, h)
+            }
+            drawPath(path, color = borderColor, style = Stroke(width = strokePx))
+        }
+        GroupedCardPosition.LAST -> {
+            val rBL = baseShape.bottomStart.toPx(size, this).coerceAtMost(minOf(w, h) / 2f)
+            val rBR = baseShape.bottomEnd.toPx(size, this).coerceAtMost(minOf(w, h) / 2f)
+            val path = Path().apply {
+                moveTo(w - half, 0f)
+                lineTo(w - half, h - rBR - half)
+                if (rBR > 0f) {
+                    arcTo(
+                        rect = Rect(w - half - rBR * 2f, h - half - rBR * 2f, w - half, h - half),
+                        startAngleDegrees = 0f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false
+                    )
+                }
+                lineTo(rBL + half, h - half)
+                if (rBL > 0f) {
+                    arcTo(
+                        rect = Rect(half, h - half - rBL * 2f, half + rBL * 2f, h - half),
+                        startAngleDegrees = 90f,
+                        sweepAngleDegrees = 90f,
+                        forceMoveTo = false
+                    )
+                }
+                lineTo(half, 0f)
+            }
+            drawPath(path, color = borderColor, style = Stroke(width = strokePx))
+        }
+        GroupedCardPosition.SINGLE -> Unit
     }
 }
 
@@ -536,6 +782,38 @@ private fun MetaDot() {
     )
 }
 
+/** 轻量续读进度条 + 百分比文字（纸金强调）。 */
+@Composable
+private fun ProgressIndicatorInline(percent: Int) {
+    val cs = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .width(48.dp)
+                .height(3.dp)
+                .clip(CircleShape)
+                .background(cs.outlineVariant)
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth((percent / 100f).coerceIn(0f, 1f))
+                    .fillMaxHeight()
+                    .clip(CircleShape)
+                    .background(cs.tertiary)
+            )
+        }
+        Text(
+            text = stringResource(R.string.read_later_progress, percent),
+            style = AppText.caption,
+            fontWeight = FontWeight.SemiBold,
+            color = cs.tertiary
+        )
+    }
+}
+
 /** 访问次数徽章:×N,强调色小字。 */
 @Composable
 private fun VisitBadge(count: Int) {
@@ -543,31 +821,13 @@ private fun VisitBadge(count: Int) {
         modifier = Modifier
             .clip(MaterialTheme.shapes.extraSmall)
             .background(MaterialTheme.colorScheme.primary.copy(alpha = AppAlpha.badgeOverlay))
-            .padding(horizontal = 4.dp, vertical = 1.dp)
+            .padding(horizontal = 5.dp, vertical = 1.dp)
     ) {
         Text(
             text = "×$count",
             style = AppText.caption,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary
-        )
-    }
-}
-
-/** 阅读进度徽章:N%,tertiary 强调(与 ×N 访问徽章区分),语义 = 可继续上次阅读。 */
-@Composable
-private fun ProgressBadge(percent: Int) {
-    Box(
-        modifier = Modifier
-            .clip(MaterialTheme.shapes.extraSmall)
-            .background(MaterialTheme.colorScheme.tertiary.copy(alpha = AppAlpha.badgeOverlay))
-            .padding(horizontal = 4.dp, vertical = 1.dp)
-    ) {
-        Text(
-            text = stringResource(R.string.webview_progress_badge, percent),
-            style = AppText.caption,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.tertiary
         )
     }
 }
@@ -580,7 +840,7 @@ private fun hostAccent(
     host: String,
     cs: androidx.compose.material3.ColorScheme
 ): Pair<Color, Color> {
-    val bucket = (host.hashCode().toInt() and 0x7fffffff) % 3
+    val bucket = (host.hashCode() and 0x7fffffff) % 3
     return when (bucket) {
         0 -> cs.primary to cs.primary
         1 -> cs.secondary to cs.secondary
@@ -589,18 +849,46 @@ private fun hostAccent(
 }
 
 /**
- * 相对时间格式化(与 GitHubTrendingScreen.formatRefreshAgo 同源,语义一致)。
- * <1 分「刚刚」;<60 分「N 分钟前」;<24h「N 小时前」;<7d「N 天前」;更早显示日期。
+ * 按日分组时的行内时刻：近 1 小时保留相对时间，其余直接显示具体时刻（如 14:32），
+ * 避免与「今天 / 昨天 / 日期」分组头语义重复。
  */
-private fun formatRelativeAgo(context: Context, visitedAtMillis: Long): String {
-    val res = context.resources
+private fun formatTimeInDay(context: Context, visitedAtMillis: Long): String {
     val diff = System.currentTimeMillis() - visitedAtMillis
     val minutes = diff / 60_000L
     return when {
-        minutes < 1 -> context.getString(R.string.time_just_now)
-        minutes < 60 -> minutes.toInt().let { res.getQuantityString(R.plurals.time_minutes_ago, it, it) }
-        minutes < 60 * 24 -> (minutes / 60).toInt().let { res.getQuantityString(R.plurals.time_hours_ago, it, it) }
-        minutes < 60 * 24 * 7 -> (minutes / (60 * 24)).toInt().let { res.getQuantityString(R.plurals.time_days_ago, it, it) }
-        else -> SimpleDateFormat(context.getString(R.string.date_fmt_month_day_time_dash), Locale.getDefault()).format(Date(visitedAtMillis))
+        minutes in 0..0 -> context.getString(R.string.time_just_now)
+        minutes in 1..59 -> minutes.toInt().let {
+            context.resources.getQuantityString(R.plurals.time_minutes_ago, it, it)
+        }
+        else -> SimpleDateFormat(
+            context.getString(R.string.date_fmt_clock),
+            Locale.getDefault()
+        ).format(Date(visitedAtMillis))
     }
 }
+
+/**
+ * 按域名分组时的行内日期时刻：今天/昨天配具体时刻，更早显示 MM-dd HH:mm。
+ */
+private fun formatDateTimeForHost(context: Context, visitedAtMillis: Long): String {
+    val target = Calendar.getInstance().apply { timeInMillis = visitedAtMillis }
+    val today = Calendar.getInstance()
+    val yesterday = Calendar.getInstance().apply { add(Calendar.DAY_OF_YEAR, -1) }
+    val clock = SimpleDateFormat(
+        context.getString(R.string.date_fmt_clock),
+        Locale.getDefault()
+    ).format(Date(visitedAtMillis))
+
+    return when {
+        sameDay(target, today) -> "${context.getString(R.string.time_today)} $clock"
+        sameDay(target, yesterday) -> "${context.getString(R.string.time_yesterday)} $clock"
+        else -> SimpleDateFormat(
+            context.getString(R.string.date_fmt_month_day_time_dash),
+            Locale.getDefault()
+        ).format(Date(visitedAtMillis))
+    }
+}
+
+private fun sameDay(a: Calendar, b: Calendar): Boolean =
+    a.get(Calendar.YEAR) == b.get(Calendar.YEAR) &&
+        a.get(Calendar.DAY_OF_YEAR) == b.get(Calendar.DAY_OF_YEAR)
