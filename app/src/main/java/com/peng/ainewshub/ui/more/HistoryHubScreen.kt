@@ -5,7 +5,6 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -550,7 +549,11 @@ private fun IssueDayContent(
 
                 if (regularEntries.isNotEmpty()) {
                     item(key = "focus_head", contentType = "focus-head") {
-                        Spacer(Modifier.height(6.dp))
+                        if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         SectionHeader(
                             title = stringResource(R.string.history_hub_focus_section),
                             showAccent = false,
@@ -596,14 +599,9 @@ private fun IssueDayContent(
         // ===== 分源速览段(源芯片目录切换,对齐今天页):仅当该日在 31 天摘要归档窗口内 =====
         if (summaryAvailable) {
             item(key = "sources_head", contentType = "section-head") {
-                Spacer(Modifier.height(10.dp))
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 18.dp)
-                        .height(2.dp)
-                        .background(cs.onSurface)
-                )
+                Spacer(Modifier.height(8.dp))
+                HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                Spacer(Modifier.height(8.dp))
                 SectionHeader(
                     title = stringResource(R.string.today_sources_section),
                     showAccent = false,

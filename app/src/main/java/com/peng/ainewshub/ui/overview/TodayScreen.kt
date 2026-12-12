@@ -91,6 +91,7 @@ import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.rememberReadUrls
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.theme.LocalAppDarkTheme
 import com.peng.ainewshub.ui.theme.TrackingWide
 import com.peng.ainewshub.ui.weekly.WeeklyViewModel
 import kotlinx.coroutines.launch
@@ -101,10 +102,10 @@ import kotlinx.coroutines.launch
  * 结构自上而下:
  *  1. 精简报头:左置品牌字标 + 刊期副标,右置「搜索」「稍后读」「更多」胶囊按钮;
  *  2. AI 今日综述社论引文带(去卡片化左红竖线,折叠 3 行可展开);
- *  3. 头版 Breaking 焦区(顶部 2dp 墨黑刊线 + 20sp 大标题 + 次条紧凑副头条);
+ *  3. 头版 Breaking 焦区(0.5dp 发丝线起头 + 20sp 大标题 + 次条紧凑副头条);
  *  4. 「今日重点」无框纸面编排流(发丝线分隔 + 阅读进度 + 仅看未读轻筛选);
- *  5. 「分源速览」顶部 2dp 墨黑刊线 + 源目录芯片切换条 + 原地 3 条预览面板;
- *  6. 本周 AI 周刊封底反色墨卡(最新一期就绪时渲染)。
+ *  5. 「分源速览」大留白 + 0.5dp 发丝线起头 + 源目录芯片切换条 + 原地 3 条预览面板;
+ *  6. 本周 AI 周刊封底墨卡(最新一期就绪时渲染)。
  *
  * 右下角仅在滚过一屏后浮现回顶按钮,常态零遮挡。
  */
@@ -537,7 +538,11 @@ private fun TodayContent(
                         regularWithRank
                     }
                     item(key = "focus_head", contentType = "section-head") {
-                        Spacer(Modifier.height(6.dp))
+                        if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
+                            Spacer(Modifier.height(4.dp))
+                            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                        }
+                        Spacer(Modifier.height(8.dp))
                         SectionHeader(
                             title = stringResource(R.string.today_focus_section),
                             showAccent = false,
@@ -646,14 +651,9 @@ private fun TodayContent(
         if (overviewState !is OverviewState.Loading) {
             item(key = "sources_head", contentType = "section-head") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(10.dp))
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 18.dp)
-                            .height(2.dp)
-                            .background(cs.onSurface)
-                    )
+                    Spacer(Modifier.height(8.dp))
+                    HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                    Spacer(Modifier.height(8.dp))
                     SectionHeader(
                         title = stringResource(R.string.today_sources_section),
                         showAccent = false,
@@ -712,8 +712,8 @@ private fun TodayContent(
 }
 
 /**
- * 本周 AI 周刊封底反色墨卡 —— 采用 inverseSurface / inverseOnSurface 在暖纸白底部压住重心,
- * 营造杂志周末特刊的封底仪式感,点击进入周刊页。
+ * 本周 AI 周刊封底墨卡 —— 浅色下采用 inverseSurface / inverseOnSurface 在暖纸白底部压住重心,
+ * 暗黑下保持深墨卡片层次(surfaceContainerHigh + 轻描边),避免 inverseSurface 翻白刺眼。
  */
 @Composable
 private fun WeeklyBannerCard(
@@ -722,6 +722,16 @@ private fun WeeklyBannerCard(
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
+    val isDark = LocalAppDarkTheme.current
+    val cardShape = MaterialTheme.shapes.small
+    val containerColor = if (isDark) cs.surfaceContainerHigh else cs.inverseSurface
+    val labelColor = if (isDark) cs.primary else cs.inversePrimary
+    val dateColor = if (isDark) {
+        cs.onSurfaceVariant
+    } else {
+        cs.inverseOnSurface.copy(alpha = AppAlpha.barOverlay)
+    }
+    val previewColor = if (isDark) cs.onSurface else cs.inverseOnSurface
     val preview = weekly.digest.ifBlank {
         weekly.sections.firstOrNull()?.title.orEmpty()
     }
@@ -729,8 +739,13 @@ private fun WeeklyBannerCard(
         modifier = modifier
             .fillMaxWidth()
             .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 6.dp)
-            .clip(MaterialTheme.shapes.small)
-            .background(cs.inverseSurface)
+            .clip(cardShape)
+            .background(containerColor)
+            .then(
+                if (isDark) {
+                    Modifier.border(1.dp, cs.outline.copy(alpha = AppAlpha.badgeOutline), cardShape)
+                } else Modifier
+            )
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
@@ -745,7 +760,7 @@ private fun WeeklyBannerCard(
                     stringResource(R.string.weekly_issue_label, weekly.issueNo),
                 style = AppText.caption,
                 fontWeight = FontWeight.Bold,
-                color = cs.inversePrimary,
+                color = labelColor,
                 letterSpacing = TrackingWide,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -754,7 +769,7 @@ private fun WeeklyBannerCard(
             Text(
                 text = stringResource(R.string.weekly_entry_range, weekly.weekStart, weekly.weekEnd) + " ›",
                 style = AppText.caption,
-                color = cs.inverseOnSurface.copy(alpha = AppAlpha.barOverlay),
+                color = dateColor,
                 maxLines = 1
             )
         }
@@ -764,7 +779,7 @@ private fun WeeklyBannerCard(
                 text = preview,
                 style = AppText.titleCompact,
                 fontWeight = FontWeight.SemiBold,
-                color = cs.inverseOnSurface,
+                color = previewColor,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

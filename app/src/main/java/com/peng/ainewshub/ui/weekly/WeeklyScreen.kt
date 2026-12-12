@@ -557,13 +557,8 @@ private fun WeeklyIssueContent(
                             }
                             Spacer(Modifier.height(10.dp))
                         }
-                        // 细双线夹住周区间与生成时刻,建立期刊扉页仪式感
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(1.5.dp)
-                                .background(cs.onSurface)
-                        )
+                        // 上下 0.5dp 发丝线夹住周区间与生成时刻,保持期刊扉页轻盈感
+                        HairlineDivider(startIndent = 0.dp, endIndent = 0.dp)
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()

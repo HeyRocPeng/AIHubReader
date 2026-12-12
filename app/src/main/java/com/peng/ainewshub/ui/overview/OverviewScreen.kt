@@ -62,7 +62,7 @@ import java.util.Locale
  * 总览内容共享件 —— 「今天」根屏(TodayScreen)与「过刊」页(HistoryHubScreen)
  * 共用的现代报刊社论流渲染实现:
  *  - [OverviewLead]:去卡片化的左红线社论引文带(默认 3 行,溢出可展开);
- *  - [BreakingEditorialSection]:顶部 2dp 墨黑刊线头版焦区(首条大标题 + 次条紧凑副头条);
+ *  - [BreakingEditorialSection]:0.5dp 发丝线起头的头版焦区(首条大标题 + 次条紧凑副头条);
  *  - [TopEntryRow]:无框纸面编排条目行(眉行序号/源/指标 + 全宽 16sp 标题 + 2 行短评);
  *  - [OverviewFooter]:页脚落款。
  */
@@ -199,10 +199,9 @@ internal fun digestHeadline(context: Context, digest: OverviewDigest): String {
 }
 
 /**
- * 报刊头版焦区(Breaking 专属)—— 顶部 2dp 墨黑刊线建立全页唯一高权重锚点,
- * 去除冗余大节头与独立圆角卡片:
+ * 报刊头版焦区(Breaking 专属)—— 0.5dp 发丝线自然分隔,去除冗余大节头与独立圆角卡片:
  *  - 首条(Lead Story):实心朱红方章 + 来源 + 20sp 大号衬线标题 + 推荐理由 + 纯文本指标;
- *  - 第 2 条及以上(副头条):虚/发丝线分隔的紧凑横排,避免横向轮播截断长标题。
+ *  - 第 2 条及以上(副头条):发丝线分隔的紧凑横排,避免横向轮播截断长标题。
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -215,7 +214,6 @@ internal fun BreakingEditorialSection(
     freshFlags: List<Boolean> = emptyList()
 ) {
     if (entries.isEmpty()) return
-    val cs = MaterialTheme.colorScheme
     val lead = entries.first()
     val leadFresh = freshFlags.getOrElse(0) { false }
     val subEntries = entries.drop(1)
@@ -225,14 +223,8 @@ internal fun BreakingEditorialSection(
             .fillMaxWidth()
             .padding(top = 6.dp)
     ) {
-        // 顶部 2dp 墨黑刊线(左右 18dp 缩进,与纸面流左缘严格对齐)
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 18.dp)
-                .height(2.dp)
-                .background(cs.onSurface)
-        )
+        // 顶部 0.5dp 发丝线(左右 18dp 缩进,与纸面流左缘严格对齐)
+        HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
 
         BreakingLeadRow(
             entry = lead,
