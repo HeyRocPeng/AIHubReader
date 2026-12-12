@@ -8,6 +8,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
@@ -115,82 +116,72 @@ internal fun SourceDeckSwitcher(
     }
 
     Column(modifier = modifier.fillMaxWidth()) {
-        // 报刊分栏文字目录条:8 源全量测量 + IntrinsicSize.Max 锁定整排高度,
-        // 避免 LazyRow 左右滑动滑入/滑出中英文 Tab 时行框高度跳变导致整页抖动。
+        // 杂志索引书签栏(方案 2):去彩色圆点,未选中纯字无框,选中态轻暖纸微圆角块 + 朱红加粗;
+        // 8 源全量测量 + IntrinsicSize.Max 锁定整排高度,避免左右滑动抖动。
+        val bookmarkShape = MaterialTheme.shapes.extraSmall
         Row(
             modifier = Modifier
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .height(IntrinsicSize.Max)
-                .padding(horizontal = 18.dp),
-            horizontalArrangement = Arrangement.spacedBy(18.dp)
+                .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             sourceKeys.forEach { key ->
                 val selected = key == activeKey
                 val state = sourceStates[key] ?: UiState.Loading
                 val hasUnseen = onSeen != null && !selected && hasUnseenDigest(state, seen[key])
                 val isStale = state is UiState.Success && SourceFreshness.isStale(state.data.fetchedAtMs)
-                val accent = sourceAccentOf(key)
                 val meta = sourceMeta(key)
+                val tabBgColor by animateColorAsState(
+                    targetValue = if (selected) cs.surfaceContainerHigh else Color.Transparent,
+                    animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+                    label = "source_tab_bg"
+                )
+                val tabBorderColor by animateColorAsState(
+                    targetValue = if (selected) cs.outlineVariant else Color.Transparent,
+                    animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+                    label = "source_tab_border"
+                )
                 val tabTextColor by animateColorAsState(
-                    targetValue = if (selected) cs.onSurface else cs.onSurfaceVariant,
+                    targetValue = if (selected) cs.primary else cs.onSurfaceVariant,
                     animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
                     label = "source_tab_text"
                 )
-                val indicatorColor by animateColorAsState(
-                    targetValue = if (selected) cs.onSurface else Color.Transparent,
-                    animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
-                    label = "source_tab_indicator"
-                )
 
-                Column(
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxHeight()
-                        .width(IntrinsicSize.Max)
+                        .clip(bookmarkShape)
+                        .background(tabBgColor)
+                        .border(1.dp, tabBorderColor, bookmarkShape)
                         .clickable { selectedKey = key }
-                        .padding(top = 4.dp),
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.padding(bottom = 8.dp)
-                    ) {
+                    Text(
+                        text = meta.title,
+                        style = AppText.titleCompact,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
+                        color = tabTextColor,
+                        maxLines = 1
+                    )
+                    if (isStale) {
+                        Text(
+                            text = "!",
+                            style = AppText.caption,
+                            fontWeight = FontWeight.Bold,
+                            color = cs.error
+                        )
+                    } else if (hasUnseen) {
                         Box(
                             modifier = Modifier
-                                .size(6.dp)
+                                .size(5.dp)
                                 .clip(CircleShape)
-                                .background(accent)
+                                .background(cs.primary)
                         )
-                        Text(
-                            text = meta.title,
-                            style = AppText.titleCompact,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                            color = tabTextColor,
-                            maxLines = 1
-                        )
-                        if (isStale) {
-                            Text(
-                                text = "!",
-                                style = AppText.caption,
-                                fontWeight = FontWeight.Bold,
-                                color = cs.error
-                            )
-                        } else if (hasUnseen) {
-                            Box(
-                                modifier = Modifier
-                                    .size(5.dp)
-                                    .clip(CircleShape)
-                                    .background(cs.primary)
-                            )
-                        }
                     }
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(2.dp)
-                            .background(indicatorColor)
-                    )
                 }
             }
         }
