@@ -21,6 +21,7 @@ object BackupJsonCodec {
     private const val KEY_FAVORITES = "favorites"
     private const val KEY_GROUPS = "groups"
     private const val KEY_ITEMS = "items"
+    private const val KEY_EXCERPTS = "excerpts"
     private const val KEY_AI_SUMMARIES = "aiSummaries"
 
     /** 将 [BackupDocument] 编码为 UTF-8 JSON 字符串。 */
@@ -36,6 +37,7 @@ object BackupJsonCodec {
             val modules = JSONArray()
             if (doc.readLater.isNotEmpty()) modules.put("read_later")
             if (doc.favorites.isNotEmpty() || doc.favoriteGroups.isNotEmpty()) modules.put("favorites")
+            if (doc.excerpts.isNotEmpty()) modules.put("excerpts")
             if (doc.aiSummaries.isNotEmpty()) modules.put("ai_summaries")
             put(KEY_MODULES, modules)
 
@@ -50,6 +52,10 @@ object BackupJsonCodec {
                 put(KEY_ITEMS, JSONArray().apply {
                     doc.favorites.forEach { put(it.toJson()) }
                 })
+            })
+
+            put(KEY_EXCERPTS, JSONArray().apply {
+                doc.excerpts.forEach { put(it.toJson()) }
             })
 
             put(KEY_AI_SUMMARIES, JSONArray().apply {
@@ -93,6 +99,7 @@ object BackupJsonCodec {
         val favoritesObj = root.optJSONObject(KEY_FAVORITES)
         val favoriteGroups = parseFavoriteGroups(favoritesObj?.optJSONArray(KEY_GROUPS))
         val favorites = parseFavorites(favoritesObj?.optJSONArray(KEY_ITEMS))
+        val excerpts = parseExcerpts(root.optJSONArray(KEY_EXCERPTS))
         val aiSummaries = parseAiSummaries(root.optJSONArray(KEY_AI_SUMMARIES))
 
         return BackupDocument(
@@ -103,6 +110,7 @@ object BackupJsonCodec {
             readLater = readLater,
             favoriteGroups = favoriteGroups,
             favorites = favorites,
+            excerpts = excerpts,
             aiSummaries = aiSummaries
         )
     }
@@ -131,6 +139,20 @@ object BackupJsonCodec {
         if (tags.isNotEmpty()) {
             put("tags", JSONArray().apply { tags.forEach { put(it) } })
         }
+    }
+
+    private fun BackupExcerptItem.toJson(): JSONObject = JSONObject().apply {
+        put("cleanUrl", cleanUrl)
+        put("url", url)
+        put("title", title)
+        put("host", host)
+        source?.takeIf { it.isNotBlank() }?.let { put("source", it) }
+        put("quote", quote)
+        if (prefix.isNotEmpty()) put("prefix", prefix)
+        if (suffix.isNotEmpty()) put("suffix", suffix)
+        if (note.isNotEmpty()) put("note", note)
+        put("createdAt", createdAt)
+        put("updatedAt", updatedAt)
     }
 
     private fun BackupAiSummaryItem.toJson(): JSONObject = JSONObject().apply {
@@ -207,6 +229,36 @@ object BackupJsonCodec {
                     savedAt = o.optLong("savedAt", 0L).coerceAtLeast(0L),
                     groupId = o.optNullableString("groupId")?.trim(),
                     tags = o.optJSONArray("tags").toCleanStringList()
+                )
+            )
+        }
+        return out
+    }
+
+    private fun parseExcerpts(arr: JSONArray?): List<BackupExcerptItem> {
+        if (arr == null) return emptyList()
+        val out = ArrayList<BackupExcerptItem>(arr.length())
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val quote = o.optNullableString("quote")?.trim().orEmpty()
+            val cleanUrl = o.optNullableString("cleanUrl")?.trim().orEmpty()
+            val url = o.optNullableString("url")?.trim().orEmpty().ifEmpty { cleanUrl }
+            if (quote.isEmpty() || (url.isEmpty() && cleanUrl.isEmpty())) continue
+            val createdAt = o.optLong("createdAt", 0L).coerceAtLeast(0L)
+            val updatedAt = o.optLong("updatedAt", createdAt).coerceAtLeast(0L)
+            out.add(
+                BackupExcerptItem(
+                    cleanUrl = cleanUrl.ifEmpty { url },
+                    url = url,
+                    title = o.optNullableString("title")?.trim().orEmpty(),
+                    host = o.optNullableString("host")?.trim().orEmpty(),
+                    source = o.optNullableString("source")?.trim(),
+                    quote = quote,
+                    prefix = o.optNullableString("prefix").orEmpty(),
+                    suffix = o.optNullableString("suffix").orEmpty(),
+                    note = o.optNullableString("note")?.trim().orEmpty(),
+                    createdAt = createdAt,
+                    updatedAt = updatedAt
                 )
             )
         }

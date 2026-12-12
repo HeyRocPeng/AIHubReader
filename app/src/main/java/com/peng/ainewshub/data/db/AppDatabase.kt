@@ -27,6 +27,8 @@ import androidx.sqlite.db.SupportSQLiteDatabase
  *    新增 `favorite_groups` 与 `favorite_tags` 两张表（见 [MIGRATION_6_7]）。
  *  - v8:新增 `article_snapshots` 阅读模式正文存档表（承载收藏与稍后读的防删正文快照，
  *    仅 CREATE TABLE + CREATE INDEX，不回填存量条目，见 [MIGRATION_7_8]）。
+ *  - v9:新增 `article_excerpts` 文章划词摘录表（含前后文锚点与可选个人想法，
+ *    仅 CREATE TABLE + CREATE INDEX，见 [MIGRATION_8_9]）。
  *
  * 自 v5 起:迁移链 1→6 完整,**移除 fallbackToDestructiveMigration**(用户
  * 浏览历史/收藏是真实数据,不允许任何未覆盖路径静默清库;命中未迁移路径会
@@ -44,9 +46,10 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         SearchItemEntity::class,
         ArticleSummaryEntity::class,
         ReadLaterEntity::class,
-        ArticleSnapshotEntity::class
+        ArticleSnapshotEntity::class,
+        ArticleExcerptEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -57,6 +60,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun articleSummaryDao(): ArticleSummaryDao
     abstract fun readLaterDao(): ReadLaterDao
     abstract fun articleSnapshotDao(): ArticleSnapshotDao
+    abstract fun articleExcerptDao(): ArticleExcerptDao
 
     /** 在事务外执行 SQLite VACUUM，供清空大批存档后回收物理磁盘空间。 */
     fun vacuum() {
@@ -222,6 +226,36 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * v8 → v9:新增 article_excerpts（文章划词摘录与批注表）。
+         * 仅建表与 cleanUrl / createdAt 索引，不影响既有数据。
+         */
+        internal val MIGRATION_8_9 = object : androidx.room.migration.Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `article_excerpts` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`cleanUrl` TEXT NOT NULL, " +
+                        "`url` TEXT NOT NULL, " +
+                        "`title` TEXT NOT NULL, " +
+                        "`host` TEXT NOT NULL, " +
+                        "`source` TEXT, " +
+                        "`quote` TEXT NOT NULL, " +
+                        "`prefix` TEXT NOT NULL, " +
+                        "`suffix` TEXT NOT NULL, " +
+                        "`note` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL, " +
+                        "`updatedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_article_excerpts_cleanUrl` ON `article_excerpts` (`cleanUrl`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_article_excerpts_createdAt` ON `article_excerpts` (`createdAt`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -239,7 +273,8 @@ abstract class AppDatabase : RoomDatabase() {
                         MIGRATION_4_5,
                         MIGRATION_5_6,
                         MIGRATION_6_7,
-                        MIGRATION_7_8
+                        MIGRATION_7_8,
+                        MIGRATION_8_9
                     )
                     .build()
                     .also { instance = it }

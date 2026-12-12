@@ -136,4 +136,21 @@
     <string name="webview_explain_loading">Explaining…</string>
     <string name="webview_explain_copied">Explanation copied</string>
     <string name="webview_tr_continue">Continue</string>
+
+    <!-- ===== Save excerpt & highlights ===== -->
+    <string name="webview_selection_save_excerpt">Save excerpt</string>
+    <string name="webview_menu_page_excerpts">Page excerpts (%1$d)</string>
+    <string name="webview_toast_excerpt_saved">Excerpt saved</string>
+    <string name="webview_toast_excerpt_exists">Already saved</string>
+    <string name="excerpt_toast_add_note">Add note</string>
+    <string name="excerpt_toast_edit_note">Edit note</string>
+    <string name="excerpt_toast_note_saved">Note saved</string>
+    <string name="excerpt_toast_deleted">Excerpt deleted</string>
+    <string name="excerpt_sheet_title">Excerpt</string>
+    <string name="excerpt_note_label">Note (optional)</string>
+    <string name="excerpt_note_placeholder">Jot down a thought, connection, or question…</string>
+    <string name="excerpt_note_save">Save note</string>
+    <string name="excerpt_action_open_original">Open article</string>
+    <string name="excerpt_action_delete">Delete</string>
+    <string name="excerpt_action_locate">Locate</string>
 </resources>

@@ -184,4 +184,18 @@
     <string name="feed_menu_copy_link">复制链接</string>
     <string name="feed_toast_link_copied">已复制链接</string>
     <string name="items_snapshot_saved">快照</string>
+
+    <!-- ===== 摘录 ===== -->
+    <string name="excerpts_page_title">摘录</string>
+    <plurals name="excerpts_count_subtitle">
+        <item quantity="other">共 %1$d 条摘录</item>
+    </plurals>
+    <string name="excerpts_filter_placeholder">搜索摘录、想法或来源…</string>
+    <string name="excerpts_empty_title">还没有保存摘录</string>
+    <string name="excerpts_empty_hint">阅读文章时划选喜欢的句子，点「保存摘录」即可沉淀在这里</string>
+    <string name="excerpts_filter_empty">没有匹配的摘录</string>
+    <string name="excerpts_clear_dialog_title">清空摘录</string>
+    <plurals name="excerpts_clear_dialog_message">
+        <item quantity="other">将删除全部 %1$d 条摘录与想法，此操作不可撤销。</item>
+    </plurals>
 </resources>

@@ -49,6 +49,19 @@ class BackupMarkdownFormatterTest {
                     addedAt = 1_796_800_000_000L
                 )
             ),
+            excerpts = listOf(
+                BackupExcerptItem(
+                    cleanUrl = "https://example.com/1",
+                    url = "https://example.com/1",
+                    title = "Context Engineering",
+                    host = "example.com",
+                    source = "HuggingFace",
+                    quote = "Context is the new memory hierarchy.",
+                    note = "值得用在 Agent 上下文裁剪上",
+                    createdAt = 1_796_805_000_000L,
+                    updatedAt = 1_796_805_000_000L
+                )
+            ),
             aiSummaries = listOf(
                 BackupAiSummaryItem(
                     cleanUrl = "https://example.com/1",
@@ -75,6 +88,9 @@ class BackupMarkdownFormatterTest {
         assertTrue(md.contains("#Agent #Prompt"))
         assertTrue(md.contains("### 未分组（1）"))
         assertTrue(md.contains("## 稍后读（1）"))
+        assertTrue(md.contains("## 摘录（1）"))
+        assertTrue(md.contains("> Context is the new memory hierarchy."))
+        assertTrue(md.contains("**想法**：值得用在 Agent 上下文裁剪上"))
         assertTrue(md.contains("## AI 总结（1）"))
         assertTrue(md.contains("**核心结论**：上下文编排决定智能体稳定性"))
         assertTrue(md.contains("- **隔离状态**：避免无关历史污染窗口"))

@@ -107,6 +107,7 @@ internal fun BackupSection(backupRepo: BackupRepository) {
             R.string.settings_backup_export_subtitle,
             counts.readLater,
             counts.favorites,
+            counts.excerpts,
             counts.aiSummaries
         )
     } else {
@@ -178,6 +179,7 @@ private fun BackupExportSheet(
 
     var includeReadLater by rememberSaveable { mutableStateOf(true) }
     var includeFavorites by rememberSaveable { mutableStateOf(true) }
+    var includeExcerpts by rememberSaveable { mutableStateOf(true) }
     var includeAiSummaries by rememberSaveable { mutableStateOf(true) }
     var formatOrdinal by rememberSaveable { mutableStateOf(BackupFormat.JSON.ordinal) }
     var busy by remember { mutableStateOf(false) }
@@ -186,11 +188,13 @@ private fun BackupExportSheet(
     val selection = BackupSelection(
         includeReadLater = includeReadLater,
         includeFavorites = includeFavorites,
+        includeExcerpts = includeExcerpts,
         includeAiSummaries = includeAiSummaries
     )
     val selectedItemCount =
         (if (includeReadLater) counts.readLater else 0) +
             (if (includeFavorites) counts.favorites else 0) +
+            (if (includeExcerpts) counts.excerpts else 0) +
             (if (includeAiSummaries) counts.aiSummaries else 0)
 
     val appVersion = remember(context) { appVersionName(context) }
@@ -265,6 +269,11 @@ private fun BackupExportSheet(
                 checked = includeFavorites,
                 onCheckedChange = { includeFavorites = it },
                 title = stringResource(R.string.backup_module_favorites, counts.favorites)
+            )
+            BackupModuleOptionRow(
+                checked = includeExcerpts,
+                onCheckedChange = { includeExcerpts = it },
+                title = stringResource(R.string.backup_module_excerpts, counts.excerpts)
             )
             BackupModuleOptionRow(
                 checked = includeAiSummaries,
@@ -421,6 +430,7 @@ private fun BackupImportPreviewDialog(
                 doc.readLater.size,
                 doc.favorites.size,
                 doc.favoriteGroups.size,
+                doc.excerpts.size,
                 doc.aiSummaries.size
             ),
             style = AppText.body,

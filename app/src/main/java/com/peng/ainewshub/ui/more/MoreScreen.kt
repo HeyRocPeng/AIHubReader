@@ -20,6 +20,7 @@ import androidx.compose.material.icons.automirrored.outlined.TrendingUp
 import androidx.compose.material.icons.outlined.AutoAwesome
 import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Newspaper
@@ -71,6 +72,7 @@ fun MoreScreen(
     onOpenHistoryHub: () -> Unit,
     onOpenReadLater: () -> Unit,
     onOpenFavorites: () -> Unit,
+    onOpenExcerpts: () -> Unit,
     onOpenAiSummaries: () -> Unit,
     onOpenBrowseHistory: () -> Unit,
     onOpenSettings: () -> Unit,
@@ -184,6 +186,14 @@ fun MoreScreen(
                         leading = { MenuIconBadge(Icons.Outlined.BookmarkBorder, cs.tertiary) },
                         horizontalPadding = 14.dp,
                         onClick = onOpenFavorites
+                    )
+                    HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
+                    MenuRow(
+                        title = stringResource(R.string.more_excerpts_title),
+                        subtitle = stringResource(R.string.more_excerpts_subtitle),
+                        leading = { MenuIconBadge(Icons.Outlined.FormatQuote, cs.tertiary) },
+                        horizontalPadding = 14.dp,
+                        onClick = onOpenExcerpts
                     )
                     HairlineDivider(startIndent = 60.dp, endIndent = 14.dp)
                     MenuRow(

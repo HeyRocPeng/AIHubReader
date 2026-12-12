@@ -61,6 +61,8 @@ internal sealed interface Page {
     data object BrowseHistory : Page
     /** 收藏 —— WebView 顶栏星标长期留存的文章列表，从「更多」页进入。 */
     data object Favorites : Page
+    /** 摘录 —— 阅读时划词保存的句段摘录与想法，从「更多」页进入。 */
+    data object Excerpts : Page
     /** AI 总结历史 —— 用户用 AI 总结过的文章列表，从「更多」页进入。 */
     data object AiSummaries : Page
     /** 稍后读 —— 外部分享链接与待读文章队列，从「更多」页进入。 */
@@ -118,6 +120,7 @@ internal fun Page.toBundle(): Bundle = Bundle().apply {
         is Page.Sources -> putString("t", "Sources")
         is Page.BrowseHistory -> putString("t", "BrowseHistory")
         is Page.Favorites -> putString("t", "Favorites")
+        is Page.Excerpts -> putString("t", "Excerpts")
         is Page.AiSummaries -> putString("t", "AiSummaries")
         is Page.ReadLater -> putString("t", "ReadLater")
         is Page.TrendsDate -> { putString("t", "TrendsDate"); putString("date", date) }
@@ -152,6 +155,7 @@ internal fun pageFromBundle(b: Bundle, webFallbackTitle: String): Page? {
         "Sources" -> Page.Sources
         "BrowseHistory" -> Page.BrowseHistory
         "Favorites" -> Page.Favorites
+        "Excerpts" -> Page.Excerpts
         "AiSummaries" -> Page.AiSummaries
         "ReadLater" -> Page.ReadLater
         "TrendsDate" -> b.getString("date")?.let { Page.TrendsDate(it) }

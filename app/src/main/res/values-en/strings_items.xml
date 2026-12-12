@@ -167,4 +167,20 @@
     <string name="feed_menu_copy_link">Copy link</string>
     <string name="feed_toast_link_copied">Link copied</string>
     <string name="items_snapshot_saved">Snapshot</string>
+
+    <!-- ===== Excerpts ===== -->
+    <string name="excerpts_page_title">Excerpts</string>
+    <plurals name="excerpts_count_subtitle">
+        <item quantity="one">%1$d excerpt</item>
+        <item quantity="other">%1$d excerpts</item>
+    </plurals>
+    <string name="excerpts_filter_placeholder">Search excerpts, notes, or sources…</string>
+    <string name="excerpts_empty_title">No excerpts yet</string>
+    <string name="excerpts_empty_hint">Select any passage while reading and tap “Save excerpt” to keep it here</string>
+    <string name="excerpts_filter_empty">No matching excerpts</string>
+    <string name="excerpts_clear_dialog_title">Clear excerpts</string>
+    <plurals name="excerpts_clear_dialog_message">
+        <item quantity="one">This will delete %1$d excerpt and its note. This cannot be undone.</item>
+        <item quantity="other">This will delete all %1$d excerpts and notes. This cannot be undone.</item>
+    </plurals>
 </resources>

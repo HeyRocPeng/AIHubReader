@@ -30,6 +30,8 @@
     <string name="more_browse_history_subtitle">打开过的网页</string>
     <string name="more_favorites_title">收藏</string>
     <string name="more_favorites_subtitle">星标留存的文章</string>
+    <string name="more_excerpts_title">摘录</string>
+    <string name="more_excerpts_subtitle">阅读时划词保存的句段与想法</string>
     <string name="more_read_later_title">稍后读</string>
     <string name="more_read_later_subtitle">待读文章与外部分享链接</string>
     <string name="more_ai_summaries_title">AI 总结</string>
@@ -60,8 +62,8 @@
     <!-- ===== 数据备份与导出(设置页 BackupSection) ===== -->
     <string name="settings_section_backup">数据备份</string>
     <string name="settings_backup_export_title">导出数据</string>
-    <string name="settings_backup_export_subtitle">稍后读 %1$d · 收藏 %2$d · AI 总结 %3$d</string>
-    <string name="settings_backup_export_empty">暂无可导出的稍后读、收藏或 AI 总结</string>
+    <string name="settings_backup_export_subtitle">稍后读 %1$d · 收藏 %2$d · 摘录 %3$d · AI 总结 %4$d</string>
+    <string name="settings_backup_export_empty">暂无可导出的稍后读、收藏、摘录或 AI 总结</string>
     <string name="settings_backup_import_title">导入恢复</string>
     <string name="settings_backup_import_subtitle">从 JSON 备份文件合并恢复，不覆盖现有记录</string>
     <string name="backup_export_sheet_title">备份与导出</string>
@@ -69,6 +71,7 @@
     <string name="backup_export_content_label">导出内容</string>
     <string name="backup_module_read_later">稍后读（%1$d）</string>
     <string name="backup_module_favorites">收藏、分组与标签（%1$d）</string>
+    <string name="backup_module_excerpts">摘录与想法（%1$d）</string>
     <string name="backup_module_ai_summaries">AI 总结（%1$d）</string>
     <string name="backup_export_format_label">导出格式</string>
     <string name="backup_format_json">JSON 备份</string>
@@ -82,7 +85,7 @@
     <string name="backup_toast_nothing_selected">请至少选择一项有数据的内容</string>
     <string name="backup_import_preview_title">确认导入备份</string>
     <string name="backup_import_preview_time">备份时间：%1$s</string>
-    <string name="backup_import_preview_counts">包含：稍后读 %1$d 条 · 收藏 %2$d 条（%3$d 个分组）· AI 总结 %4$d 条</string>
+    <string name="backup_import_preview_counts">包含：稍后读 %1$d 条 · 收藏 %2$d 条（%3$d 个分组）· 摘录 %4$d 条 · AI 总结 %5$d 条</string>
     <string name="backup_import_preview_note">导入将与本机数据增量合并，相同记录自动去重，不会覆盖删除现有内容。</string>
     <string name="backup_import_confirm">开始合并</string>
     <string name="backup_import_done">已恢复：新增 %1$d 条，合并更新 %2$d 条，跳过重复 %3$d 条</string>
@@ -94,7 +97,7 @@
     <string name="settings_section_data_cleanup">数据清理</string>
     <string name="settings_clear_data_title">清理浏览数据</string>
     <string name="settings_clear_data_subtitle">当前占用 %1$s</string>
-    <string name="settings_clear_data_message">将清理已加载的网页缓存与登录状态（Cookie）、图片与列表缓存及搜索历史等可恢复数据，不影响收藏、稍后读、AI 总结、应用设置和 AI 配置。</string>
+    <string name="settings_clear_data_message">将清理已加载的网页缓存与登录状态（Cookie）、图片与列表缓存及搜索历史等可恢复数据，不影响收藏、稍后读、摘录、AI 总结、应用设置和 AI 配置。</string>
     <string name="settings_clear_data_include_translations">同时清除翻译缓存</string>
     <string name="settings_clear_data_include_translations_caption">译文由 AI 生成,重译需消耗 token</string>
     <string name="settings_clear_data_include_history">同时清空浏览历史</string>

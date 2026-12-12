@@ -33,12 +33,12 @@ object BackupMarkdownFormatter {
         if (isEnglish) {
             appendLine("> Exported at: $exportedAtText")
             appendLine(
-                "> Summary: Favorites ${doc.favorites.size} · Read Later ${doc.readLater.size} · AI Summaries ${doc.aiSummaries.size}"
+                "> Summary: Favorites ${doc.favorites.size} · Read Later ${doc.readLater.size} · Excerpts ${doc.excerpts.size} · AI Summaries ${doc.aiSummaries.size}"
             )
         } else {
             appendLine("> 导出时间：$exportedAtText")
             appendLine(
-                "> 概览：收藏 ${doc.favorites.size} · 稍后读 ${doc.readLater.size} · AI 总结 ${doc.aiSummaries.size}"
+                "> 概览：收藏 ${doc.favorites.size} · 稍后读 ${doc.readLater.size} · 摘录 ${doc.excerpts.size} · AI 总结 ${doc.aiSummaries.size}"
             )
         }
 
@@ -93,7 +93,30 @@ object BackupMarkdownFormatter {
             }
         }
 
-        // 3. AI 总结（不含 reasoningContent）
+        // 3. 摘录（引用块 + 可选个人想法）
+        if (doc.excerpts.isNotEmpty()) {
+            appendLine()
+            appendLine(if (isEnglish) "## Excerpts (${doc.excerpts.size})" else "## 摘录（${doc.excerpts.size}）")
+            doc.excerpts.forEach { excerpt ->
+                appendLine()
+                excerpt.quote.lines().forEach { line ->
+                    appendLine(if (line.isBlank()) ">" else "> $line")
+                }
+                appendLine()
+                if (excerpt.note.isNotBlank()) {
+                    val label = if (isEnglish) "**Note**: " else "**想法**："
+                    appendLine("$label${excerpt.note}")
+                    appendLine()
+                }
+                val title = escapeLinkText(excerpt.title.ifBlank { excerpt.url })
+                val meta = buildMetaParts(excerpt.source, excerpt.host, excerpt.createdAt, dateFmt)
+                append("— [$title](${excerpt.url})")
+                if (meta.isNotEmpty()) append(" · $meta")
+                appendLine()
+            }
+        }
+
+        // 4. AI 总结（不含 reasoningContent）
         if (doc.aiSummaries.isNotEmpty()) {
             appendLine()
             appendLine(

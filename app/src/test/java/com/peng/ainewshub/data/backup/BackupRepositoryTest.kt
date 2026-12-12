@@ -3,6 +3,7 @@ package com.peng.ainewshub.data.backup
 import android.content.Context
 import androidx.room.Room
 import com.peng.ainewshub.data.db.AppDatabase
+import com.peng.ainewshub.data.db.ArticleExcerptEntity
 import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.FavoriteEntity
 import com.peng.ainewshub.data.db.FavoriteGroupEntity
@@ -64,6 +65,21 @@ class BackupRepositoryTest {
         db.readLaterDao().upsert(
             ReadLaterEntity("https://example.com/rl1", "RL 1", "example.com", "GitHub", 3000L)
         )
+        db.articleExcerptDao().insert(
+            ArticleExcerptEntity(
+                cleanUrl = "https://example.com/f1",
+                url = "https://example.com/f1",
+                title = "Fav 1",
+                host = "example.com",
+                source = "HN",
+                quote = "Key takeaway from the article.",
+                prefix = "Before ",
+                suffix = " After",
+                note = "我的批注",
+                createdAt = 3500L,
+                updatedAt = 3600L
+            )
+        )
         db.articleSummaryDao().upsert(
             ArticleSummaryEntity(
                 cleanUrl = "https://example.com/f1",
@@ -86,7 +102,7 @@ class BackupRepositoryTest {
         )
 
         val counts = repo.observeAssetCounts().first()
-        assertEquals(BackupAssetCounts(readLater = 1, favorites = 1, aiSummaries = 1), counts)
+        assertEquals(BackupAssetCounts(readLater = 1, favorites = 1, excerpts = 1, aiSummaries = 1), counts)
 
         val json = repo.exportJson(BackupSelection(), appVersion = "2.3.0")
 
@@ -102,6 +118,7 @@ class BackupRepositoryTest {
             assertEquals(1, summary.groupsAdded)
             assertEquals(1, summary.favoritesAdded)
             assertEquals(1, summary.readLaterAdded)
+            assertEquals(1, summary.excerptsAdded)
             assertEquals(1, summary.aiSummariesAdded)
             assertEquals(0, summary.totalSkipped)
 
@@ -109,6 +126,12 @@ class BackupRepositoryTest {
             assertEquals("g-1", restoredFav.groupId)
             assertEquals(listOf("AI", "Kotlin"), targetDb.favoriteDao().getTagsForUrl("https://example.com/f1"))
             assertEquals("RL 1", targetDb.readLaterDao().get("https://example.com/rl1")!!.title)
+            val restoredExcerpts = targetDb.articleExcerptDao().getAll()
+            assertEquals(1, restoredExcerpts.size)
+            assertEquals("Key takeaway from the article.", restoredExcerpts[0].quote)
+            assertEquals("我的批注", restoredExcerpts[0].note)
+            assertEquals("Before", restoredExcerpts[0].prefix)
+            assertEquals("After", restoredExcerpts[0].suffix)
             val restoredSummary = targetDb.articleSummaryDao().get("https://example.com/f1", "zh")!!
             assertEquals("核心结论", restoredSummary.tldr)
             assertEquals("思维链", restoredSummary.reasoningContent)

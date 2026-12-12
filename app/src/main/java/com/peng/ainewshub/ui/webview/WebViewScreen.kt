@@ -36,6 +36,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoStories
 import androidx.compose.material.icons.outlined.ContentCopy
+import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.OpenInBrowser
 import androidx.compose.material.icons.outlined.Refresh
@@ -102,6 +103,8 @@ import com.peng.ainewshub.data.net.AiChatClient
 import com.peng.ainewshub.data.net.WebTitleFilter
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiUsageStore
+import com.peng.ainewshub.data.db.ArticleExcerptEntity
+import com.peng.ainewshub.data.repo.ArticleExcerptRepository
 import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummary
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
@@ -177,6 +180,7 @@ fun WebViewScreen(
     readLaterRepo: ReadLaterRepository? = null,
     articleSummaryRepo: ArticleSummaryRepository? = null,
     articleSnapshotRepo: ArticleSnapshotRepository? = null,
+    articleExcerptRepo: ArticleExcerptRepository? = null,
     // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取(PageEnv 下传,
     // 与 favoritesRepo 同款方式)
     browseHistoryRepo: BrowseHistoryRepository,
@@ -250,7 +254,6 @@ fun WebViewScreen(
     // 当前阅读滚动百分比(0-100):驱动沉浸阅读滚动时的短暂百分比角标
     var readingPercent by remember { mutableIntStateOf(0) }
     var scrollPulseTick by remember { mutableIntStateOf(0) }
-    var showReadingBadge by remember { mutableStateOf(false) }
     // 阅读模式:readerActive 由 onPageStarted 按哨兵 URL 判定(见 ReaderMode.kt);
     // 原位双语翻译:译文直接注入阅读页 DOM 对应段落下方,保留图片/代码块/表格与链接
     var readerActive by remember { mutableStateOf(false) }
@@ -320,6 +323,16 @@ fun WebViewScreen(
     var resumeProgress by remember { mutableStateOf<Int?>(null) }
     val resumeAppliedUrls = remember { mutableSetOf<String>() }
 
+    // 当前文章摘录控制器（收口状态与高亮同步，避免膨胀 WebViewScreen 局部变量槽位）
+    val excerptCtrl = rememberWebExcerptController(
+        repo = articleExcerptRepo,
+        entryUrl = entryUrl,
+        currentUrl = currentUrl,
+        navigatedAway = navigatedAway,
+        loading = loading,
+        webProvider = { webViewRef.web }
+    )
+
     /**
      * 进度落库并清空 Ref。仓库内部 fire-and-forget(独立作用域),页面销毁同帧写入
      * 也能完成。url 为空 = 本页未主动滑过,不动库(新文章保持 0%,已读文章保留旧进度)。
@@ -382,6 +395,7 @@ fun WebViewScreen(
             webViewRef.web?.let { web ->
                 web.removeJavascriptInterface("AndroidBlobSaver")
                 web.removeJavascriptInterface(IMAGE_LIGHTBOX_JS_NAME)
+                web.removeJavascriptInterface(EXCERPT_HIGHLIGHT_JS_NAME)
                 (web.parent as? android.view.ViewGroup)?.removeView(web)
                 web.destroy()
             }
@@ -1036,6 +1050,19 @@ fun WebViewScreen(
                                         }
                                     )
                                 }
+                                if (excerptCtrl.excerpts.isNotEmpty()) {
+                                    AppDropdownMenuItem(
+                                        text = stringResource(
+                                            R.string.webview_menu_page_excerpts,
+                                            excerptCtrl.excerpts.size
+                                        ),
+                                        icon = Icons.Outlined.FormatQuote,
+                                        onClick = {
+                                            menuExpanded = false
+                                            excerptCtrl.showPageSheet = true
+                                        }
+                                    )
+                                }
                                 if (readLaterRepo != null) {
                                     AppDropdownMenuItem(
                                         text = stringResource(
@@ -1173,6 +1200,18 @@ fun WebViewScreen(
                         appliedVisualRef.surfaceArgb = webSurfaceArgb
                         appliedVisualRef.dark = darkTheme
                         appliedVisualRef.scale = fontScale
+                        onSaveExcerptSelected = { quote, prefix, suffix ->
+                            excerptCtrl.saveFromSelection(
+                                context = context,
+                                scope = scope,
+                                url = currentUrl.ifBlank { entryUrl },
+                                title = pageTitle.ifBlank { currentUrl.ifBlank { entryUrl } },
+                                source = source,
+                                quote = quote,
+                                prefix = prefix,
+                                suffix = suffix
+                            )
+                        }
                         onAiExplainSelected = { selected, paragraph ->
                             startAiExplain(selected, paragraph)
                         }
@@ -1262,7 +1301,7 @@ fun WebViewScreen(
                                 // 新页面起始:顶/底栏复位为可见,阅读进度归零
                                 chromeBarsVisible = true
                                 readingPercent = 0
-                                showReadingBadge = false
+                                scrollPulseTick = 0
                                 // 离开当前页(站内跳转/进出阅读模式):旧页进度先落库再清空,
                                 // 防止归到新 URL 头上;重置用户滑动标记,恢复提示同时隐藏
                                 flushReadingProgress()
@@ -1296,6 +1335,8 @@ fun WebViewScreen(
                                 webCanGoForward = view.canGoForward()
                                 // 注入图片灯箱点击监听(普通网页与阅读模式均生效,幂等防重绑)
                                 injectImageLightboxScript(view)
+                                // 触发当前文章摘录高亮同步
+                                excerptCtrl.onPageFinished()
                                 // 回写真实标题到浏览历史/收藏/稍后读(过滤 URL 与占位标题,避免覆写已存好的标题)
                                 if (resolvedUrl == entryUrl) entryNavRef.navigatedAway = false
                                 val resolvedTitle = view.title?.trim()
@@ -1473,6 +1514,10 @@ fun WebViewScreen(
                                 ImageLightboxBridge { state -> lightboxState = state },
                                 IMAGE_LIGHTBOX_JS_NAME
                             )
+                            addJavascriptInterface(
+                                ExcerptHighlightBridge { id -> excerptCtrl.activeId = id },
+                                EXCERPT_HIGHLIGHT_JS_NAME
+                            )
                             setDownloadListener { downloadUrl, userAgent, contentDisposition, mimetype, _ ->
                                 when {
                                     downloadUrl.startsWith("blob:", ignoreCase = true) ->
@@ -1527,99 +1572,30 @@ fun WebViewScreen(
                 )
                 }
 
-                // 主帧加载失败:错误态覆盖(挡住 WebView 自带的错误页);若本地已有阅读模式存档,主按钮改为「打开本地存档」
-                loadError?.let { err ->
-                    val savedCopy = errorFallbackArticle
-                    if (savedCopy != null) {
-                        ErrorState(
-                            message = "$err\n${stringResource(R.string.webview_error_saved_copy_hint)}",
-                            onRetry = { retryLoad() },
-                            title = stringResource(R.string.webview_error_title),
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                            primaryActionLabel = stringResource(R.string.webview_action_open_saved_copy),
-                            onPrimaryAction = {
-                                val web = webViewRef.web
-                                if (web != null) {
-                                    val target = currentUrl.ifBlank { url }
-                                    loadError = null
-                                    scope.launch { loadReaderArticle(web, target, savedCopy) }
-                                }
-                            },
-                            secondaryActionLabel = stringResource(R.string.common_retry),
-                            onSecondaryAction = { retryLoad() },
-                            tertiaryActionLabel = stringResource(R.string.webview_menu_open_browser),
-                            onTertiaryAction = { openInBrowser(cleanShareUrl(currentUrl.ifBlank { url })) }
-                        )
-                    } else {
-                        ErrorState(
-                            message = err,
-                            onRetry = { retryLoad() },
-                            title = stringResource(R.string.webview_error_title),
-                            modifier = Modifier.background(MaterialTheme.colorScheme.surface),
-                            secondaryActionLabel = stringResource(R.string.webview_menu_open_browser),
-                            onSecondaryAction = { openInBrowser(cleanShareUrl(currentUrl)) }
-                        )
-                    }
-                }
-
-                // 正在提取正文(Readability 注入通常 <1s):半透明遮罩居中 loading,防穿透误触
-                if (readerLoading) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MaterialTheme.colorScheme.surface.copy(alpha = com.peng.ainewshub.ui.theme.AppAlpha.barOverlay))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null,
-                                onClick = {}
-                            )
-                    ) {
-                        LoadingState()
-                    }
-                }
-                // 顶部进度细线(仅页面加载与整页翻译):悬浮在内容区最上缘,不占垂直高度
-                if (fullscreenView == null) {
-                    val trProgressFraction = translateProgress
-                        ?.takeIf { it.second > 0 }
-                        ?.let { it.first.toFloat() / it.second }
-                    val barVisible = loading || translating
-                    val barFraction = if (loading) {
-                        progress / 100f
-                    } else {
-                        trProgressFraction ?: 0.12f
-                    }
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopCenter)
-                            .fillMaxWidth()
-                    ) {
-                        TopProgressBar(
-                            visible = barVisible,
-                            progress = { barFraction.coerceIn(0f, 1f) }
-                        )
-                    }
-                }
-                // 沉浸阅读百分比角标:仅在顶/底栏收起且用户滚动期间短暂浮现,停滚后淡出
-                LaunchedEffect(scrollPulseTick) {
-                    if (scrollPulseTick <= 0) return@LaunchedEffect
-                    showReadingBadge = true
-                    delay(READING_BADGE_DISMISS_MS)
-                    showReadingBadge = false
-                }
-                if (fullscreenView == null) {
-                    val readingBadgeVisible = showReadingBadge &&
-                        !loading &&
-                        !chromeBarsVisible &&
-                        readingPercent > 0 &&
-                        resumeProgress == null
-                    ReadingProgressBadge(
-                        visible = readingBadgeVisible,
-                        percent = readingPercent,
-                        modifier = Modifier
-                            .align(Alignment.TopEnd)
-                            .padding(top = 12.dp, end = 14.dp)
-                    )
-                }
+                WebContentOverlays(
+                    loadError = loadError,
+                    errorFallbackArticle = errorFallbackArticle,
+                    readerLoading = readerLoading,
+                    fullscreenActive = fullscreenView != null,
+                    loading = loading,
+                    translating = translating,
+                    progress = progress,
+                    translateProgress = translateProgress,
+                    scrollPulseTick = scrollPulseTick,
+                    chromeBarsVisible = chromeBarsVisible,
+                    readingPercent = readingPercent,
+                    resumeHintVisible = resumeProgress != null,
+                    onRetry = { retryLoad() },
+                    onOpenSavedCopy = { savedCopy ->
+                        val web = webViewRef.web
+                        if (web != null) {
+                            val target = currentUrl.ifBlank { url }
+                            loadError = null
+                            scope.launch { loadReaderArticle(web, target, savedCopy) }
+                        }
+                    },
+                    onOpenInBrowser = { openInBrowser(cleanShareUrl(currentUrl.ifBlank { url })) }
+                )
             }
         }
 
@@ -1807,62 +1783,16 @@ fun WebViewScreen(
         }
     }
 
-    // 长按图片/链接的动作弹层:底部弹层(ModalBottomSheet)就地操作,
-    // 替代原居中 AlertDialog —— 拇指可达,且与全 App 弹层语言一致;
-    // 动作在分享/复制/浏览器打开之外,图片另有保存与复制图片地址
+    // 长按图片/链接的动作弹层:独立 Composable 收口，避免膨胀 WebViewScreen 局部变量表
     longPressTarget?.let { target ->
-        AppBottomSheet(
-            onDismissRequest = { longPressTarget = null },
-            sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp)
-                    .padding(bottom = 20.dp)
-            ) {
-                Text(
-                    text = stringResource(
-                        if (target is LongPressTarget.Image) R.string.webview_dialog_image
-                        else R.string.webview_dialog_link
-                    ),
-                    style = AppText.titleSection
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = target.url,
-                    style = AppText.caption,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 3,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(modifier = Modifier.height(10.dp))
-                if (target is LongPressTarget.Image) {
-                    SheetAction(stringResource(R.string.webview_action_save_image)) {
-                        longPressTarget = null
-                        savePressedImage(target.url)
-                    }
-                    SheetAction(stringResource(R.string.webview_action_copy_image_url)) {
-                        longPressTarget = null
-                        copyText(target.url)
-                    }
-                } else {
-                    SheetAction(stringResource(R.string.webview_menu_copy_link)) {
-                        longPressTarget = null
-                        copyText(target.url)
-                    }
-                    SheetAction(stringResource(R.string.webview_menu_open_browser)) {
-                        longPressTarget = null
-                        openInBrowser(target.url)
-                    }
-                }
-                // 分享:图片分享地址(下载图片本体不在本动作范围),链接直接分享 URL
-                SheetAction(stringResource(R.string.common_share)) {
-                    longPressTarget = null
-                    shareText(context, target.url, target.url)
-                }
-            }
-        }
+        WebLongPressSheet(
+            target = target,
+            onDismiss = { longPressTarget = null },
+            onSaveImage = { savePressedImage(it) },
+            onCopyText = { copyText(it) },
+            onOpenInBrowser = { openInBrowser(it) },
+            onShare = { shareText(context, it, it) }
+        )
     }
 
     // 分享底部弹层:文章卡片 / 划词金句卡片 / AI 总结卡片预览与导出
@@ -1981,6 +1911,353 @@ fun WebViewScreen(
             repo = favoritesRepo,
             onDismiss = { showFavoriteOrganizeSheet = false }
         )
+    }
+
+    WebExcerptOverlays(
+        controller = excerptCtrl,
+        onLocate = { item -> webViewRef.web?.let { scrollToExcerptHighlight(it, item.id) } },
+        onShareCard = { quote ->
+            shareQuote = quote
+            shareExcerpt = null
+            shareSiteName = null
+            showShareSheet = true
+            if (source.isNullOrBlank() || isExternalLinkSource(source)) {
+                val web = webViewRef.web
+                if (web != null) {
+                    scope.launch {
+                        shareSiteName = extractPageShareMeta(web).siteName
+                    }
+                }
+            }
+        }
+    )
+}
+
+/**
+ * WebView 摘录状态与高亮同步控制器：独立封装避免膨胀 [WebViewScreen] 的局部变量表（防超 DEX 256 槽位上限）。
+ */
+private class WebExcerptController(
+    val repo: ArticleExcerptRepository?
+) {
+    var excerpts by mutableStateOf<List<ArticleExcerptEntity>>(emptyList())
+    var activeId by mutableStateOf<Long?>(null)
+    var showPageSheet by mutableStateOf(false)
+    var pageLoadTick by mutableIntStateOf(0)
+
+    fun onPageFinished() {
+        pageLoadTick++
+    }
+
+    fun saveFromSelection(
+        context: Context,
+        scope: kotlinx.coroutines.CoroutineScope,
+        url: String,
+        title: String,
+        source: String?,
+        quote: String,
+        prefix: String,
+        suffix: String
+    ) {
+        val r = repo ?: return
+        scope.launch {
+            val saved = r.save(
+                url = url,
+                title = title,
+                source = source,
+                quote = quote,
+                prefix = prefix,
+                suffix = suffix
+            ) ?: return@launch
+            val msgRes = if (saved.created) {
+                R.string.webview_toast_excerpt_saved
+            } else {
+                R.string.webview_toast_excerpt_exists
+            }
+            val actionRes = if (saved.entity.note.isBlank()) {
+                R.string.excerpt_toast_add_note
+            } else {
+                R.string.excerpt_toast_edit_note
+            }
+            UiToasts.show(
+                context.getString(msgRes),
+                context.getString(actionRes)
+            ) {
+                activeId = saved.entity.id
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberWebExcerptController(
+    repo: ArticleExcerptRepository?,
+    entryUrl: String,
+    currentUrl: String,
+    navigatedAway: Boolean,
+    loading: Boolean,
+    webProvider: () -> WebView?
+): WebExcerptController {
+    val controller = remember(repo) { WebExcerptController(repo) }
+    val observed by remember(repo, currentUrl, entryUrl, navigatedAway) {
+        if (repo == null) {
+            flowOf(emptyList())
+        } else {
+            val urls = if (!navigatedAway && entryUrl.isNotBlank()) {
+                listOf(entryUrl, currentUrl)
+            } else {
+                listOf(currentUrl)
+            }
+            repo.observeForUrls(urls)
+        }
+    }.collectAsStateWithLifecycle(initialValue = emptyList())
+    controller.excerpts = observed
+
+    LaunchedEffect(observed, controller.pageLoadTick, loading) {
+        if (loading || controller.pageLoadTick <= 0) return@LaunchedEffect
+        val web = webProvider() ?: return@LaunchedEffect
+        injectExcerptHighlights(web, observed)
+    }
+    return controller
+}
+
+@Composable
+private fun WebExcerptOverlays(
+    controller: WebExcerptController,
+    onLocate: (ArticleExcerptEntity) -> Unit,
+    onShareCard: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repo = controller.repo ?: return
+
+    if (controller.showPageSheet && controller.excerpts.isNotEmpty()) {
+        PageExcerptsSheet(
+            excerpts = controller.excerpts,
+            onDismiss = { controller.showPageSheet = false },
+            onSelectExcerpt = { item ->
+                controller.showPageSheet = false
+                controller.activeId = item.id
+            },
+            onLocateExcerpt = { item ->
+                controller.showPageSheet = false
+                onLocate(item)
+            }
+        )
+    }
+
+    val activeExcerpt = controller.activeId?.let { id ->
+        controller.excerpts.firstOrNull { it.id == id }
+    }
+    if (activeExcerpt != null) {
+        ExcerptDetailSheet(
+            excerpt = activeExcerpt,
+            onDismiss = { controller.activeId = null },
+            onSaveNote = { newNote ->
+                val targetId = activeExcerpt.id
+                scope.launch {
+                    repo.updateNote(targetId, newNote)
+                    UiToasts.show(context.getString(R.string.excerpt_toast_note_saved))
+                }
+            },
+            onShareCard = {
+                val quote = activeExcerpt.quote
+                controller.activeId = null
+                onShareCard(quote)
+            },
+            onCopyQuote = {
+                copyToClipboard(
+                    context,
+                    formatQuoteText(activeExcerpt.quote, activeExcerpt.title, activeExcerpt.url)
+                )
+            },
+            onDelete = {
+                val deleted = activeExcerpt
+                controller.activeId = null
+                scope.launch {
+                    repo.delete(deleted.id)
+                    UiToasts.show(
+                        context.getString(R.string.excerpt_toast_deleted),
+                        context.getString(R.string.history_undo)
+                    ) {
+                        scope.launch { repo.restore(deleted) }
+                    }
+                }
+            }
+        )
+    }
+}
+
+/**
+ * WebView 内容层覆盖件（错误态、阅读提取遮罩、顶部进度细线、沉浸滚动百分比角标）。
+ * 独立为非 inline Composable，避免内联 Box/Column 膨胀 [WebViewScreen] 的局部变量槽位。
+ */
+@Composable
+private fun androidx.compose.foundation.layout.BoxScope.WebContentOverlays(
+    loadError: String?,
+    errorFallbackArticle: ReaderArticle?,
+    readerLoading: Boolean,
+    fullscreenActive: Boolean,
+    loading: Boolean,
+    translating: Boolean,
+    progress: Int,
+    translateProgress: Pair<Int, Int>?,
+    scrollPulseTick: Int,
+    chromeBarsVisible: Boolean,
+    readingPercent: Int,
+    resumeHintVisible: Boolean,
+    onRetry: () -> Unit,
+    onOpenSavedCopy: (ReaderArticle) -> Unit,
+    onOpenInBrowser: () -> Unit
+) {
+    loadError?.let { err ->
+        if (errorFallbackArticle != null) {
+            ErrorState(
+                message = "$err\n${stringResource(R.string.webview_error_saved_copy_hint)}",
+                onRetry = onRetry,
+                title = stringResource(R.string.webview_error_title),
+                modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                primaryActionLabel = stringResource(R.string.webview_action_open_saved_copy),
+                onPrimaryAction = { onOpenSavedCopy(errorFallbackArticle) },
+                secondaryActionLabel = stringResource(R.string.common_retry),
+                onSecondaryAction = onRetry,
+                tertiaryActionLabel = stringResource(R.string.webview_menu_open_browser),
+                onTertiaryAction = onOpenInBrowser
+            )
+        } else {
+            ErrorState(
+                message = err,
+                onRetry = onRetry,
+                title = stringResource(R.string.webview_error_title),
+                modifier = Modifier.background(MaterialTheme.colorScheme.surface),
+                secondaryActionLabel = stringResource(R.string.webview_menu_open_browser),
+                onSecondaryAction = onOpenInBrowser
+            )
+        }
+    }
+
+    if (readerLoading) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surface.copy(alpha = AppAlpha.barOverlay))
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+        ) {
+            LoadingState()
+        }
+    }
+
+    if (!fullscreenActive) {
+        val trProgressFraction = translateProgress
+            ?.takeIf { it.second > 0 }
+            ?.let { it.first.toFloat() / it.second }
+        val barVisible = loading || translating
+        val barFraction = if (loading) {
+            progress / 100f
+        } else {
+            trProgressFraction ?: 0.12f
+        }
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+        ) {
+            TopProgressBar(
+                visible = barVisible,
+                progress = { barFraction.coerceIn(0f, 1f) }
+            )
+        }
+    }
+
+    var showReadingBadge by remember { mutableStateOf(false) }
+    LaunchedEffect(scrollPulseTick) {
+        if (scrollPulseTick <= 0) {
+            showReadingBadge = false
+            return@LaunchedEffect
+        }
+        showReadingBadge = true
+        delay(READING_BADGE_DISMISS_MS)
+        showReadingBadge = false
+    }
+    if (!fullscreenActive) {
+        val readingBadgeVisible = showReadingBadge &&
+            !loading &&
+            !chromeBarsVisible &&
+            readingPercent > 0 &&
+            !resumeHintVisible
+        ReadingProgressBadge(
+            visible = readingBadgeVisible,
+            percent = readingPercent,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 14.dp)
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun WebLongPressSheet(
+    target: LongPressTarget,
+    onDismiss: () -> Unit,
+    onSaveImage: (String) -> Unit,
+    onCopyText: (String) -> Unit,
+    onOpenInBrowser: (String) -> Unit,
+    onShare: (String) -> Unit
+) {
+    AppBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 20.dp)
+        ) {
+            Text(
+                text = stringResource(
+                    if (target is LongPressTarget.Image) R.string.webview_dialog_image
+                    else R.string.webview_dialog_link
+                ),
+                style = AppText.titleSection
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                text = target.url,
+                style = AppText.caption,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            if (target is LongPressTarget.Image) {
+                SheetAction(stringResource(R.string.webview_action_save_image)) {
+                    onDismiss()
+                    onSaveImage(target.url)
+                }
+                SheetAction(stringResource(R.string.webview_action_copy_image_url)) {
+                    onDismiss()
+                    onCopyText(target.url)
+                }
+            } else {
+                SheetAction(stringResource(R.string.webview_menu_copy_link)) {
+                    onDismiss()
+                    onCopyText(target.url)
+                }
+                SheetAction(stringResource(R.string.webview_menu_open_browser)) {
+                    onDismiss()
+                    onOpenInBrowser(target.url)
+                }
+            }
+            SheetAction(stringResource(R.string.common_share)) {
+                onDismiss()
+                onShare(target.url)
+            }
+        }
     }
 }
 

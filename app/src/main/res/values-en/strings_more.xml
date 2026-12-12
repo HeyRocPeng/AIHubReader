@@ -27,6 +27,8 @@
     <string name="more_browse_history_subtitle">Pages you\'ve opened</string>
     <string name="more_favorites_title">Favorites</string>
     <string name="more_favorites_subtitle">Starred articles kept for reference</string>
+    <string name="more_excerpts_title">Excerpts</string>
+    <string name="more_excerpts_subtitle">Saved passages and notes from reading</string>
     <string name="more_read_later_title">Read Later</string>
     <string name="more_read_later_subtitle">Reading queue &amp; shared links</string>
     <string name="more_ai_summaries_title">AI Summaries</string>
@@ -57,8 +59,8 @@
     <!-- ===== Data backup & export (Settings BackupSection) ===== -->
     <string name="settings_section_backup">Backup &amp; Export</string>
     <string name="settings_backup_export_title">Export data</string>
-    <string name="settings_backup_export_subtitle">Read Later %1$d · Favorites %2$d · AI Summaries %3$d</string>
-    <string name="settings_backup_export_empty">No Read Later, Favorites, or AI Summaries to export yet</string>
+    <string name="settings_backup_export_subtitle">Read Later %1$d · Favorites %2$d · Excerpts %3$d · AI Summaries %4$d</string>
+    <string name="settings_backup_export_empty">No Read Later, Favorites, Excerpts, or AI Summaries to export yet</string>
     <string name="settings_backup_import_title">Import &amp; restore</string>
     <string name="settings_backup_import_subtitle">Merge from a JSON backup without overwriting existing items</string>
     <string name="backup_export_sheet_title">Backup &amp; Export</string>
@@ -66,6 +68,7 @@
     <string name="backup_export_content_label">Include</string>
     <string name="backup_module_read_later">Read Later (%1$d)</string>
     <string name="backup_module_favorites">Favorites, groups &amp; tags (%1$d)</string>
+    <string name="backup_module_excerpts">Excerpts &amp; notes (%1$d)</string>
     <string name="backup_module_ai_summaries">AI Summaries (%1$d)</string>
     <string name="backup_export_format_label">Format</string>
     <string name="backup_format_json">JSON Backup</string>
@@ -79,7 +82,7 @@
     <string name="backup_toast_nothing_selected">Select at least one non-empty item</string>
     <string name="backup_import_preview_title">Restore from backup</string>
     <string name="backup_import_preview_time">Exported at: %1$s</string>
-    <string name="backup_import_preview_counts">Contains: %1$d Read Later · %2$d Favorites (%3$d groups) · %4$d AI Summaries</string>
+    <string name="backup_import_preview_counts">Contains: %1$d Read Later · %2$d Favorites (%3$d groups) · %4$d Excerpts · %5$d AI Summaries</string>
     <string name="backup_import_preview_note">Records will be merged with your local library. Duplicates are skipped without deleting existing data.</string>
     <string name="backup_import_confirm">Merge</string>
     <string name="backup_import_done">Restored: %1$d added, %2$d updated, %3$d skipped</string>
@@ -91,7 +94,7 @@
     <string name="settings_section_data_cleanup">Data Cleanup</string>
     <string name="settings_clear_data_title">Clear browsing data</string>
     <string name="settings_clear_data_subtitle">Currently using %1$s</string>
-    <string name="settings_clear_data_message">This clears recoverable data such as web caches, site sign-ins (cookies), images, list caches, and search history. Your favorites, read-later items, AI summaries, settings, and AI configuration are not affected.</string>
+    <string name="settings_clear_data_message">This clears recoverable data such as web caches, site sign-ins (cookies), images, list caches, and search history. Your favorites, read-later items, excerpts, AI summaries, settings, and AI configuration are not affected.</string>
     <string name="settings_clear_data_include_translations">Also clear translation cache</string>
     <string name="settings_clear_data_include_translations_caption">Translations are AI-generated; re-translating costs tokens</string>
     <string name="settings_clear_data_include_history">Also clear browsing history</string>

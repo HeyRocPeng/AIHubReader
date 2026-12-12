@@ -92,14 +92,15 @@ internal fun WebView.configureWebSettings(darkTheme: Boolean, fontScale: FontSca
 }
 
 /**
- * 带划词「金句卡片 / 复制引用」菜单项的 WebView 子类。
+ * 带划词「保存摘录 / AI 解释 / 摘录卡片 / 复制引用」菜单项的 WebView 子类。
  *
- * 通过包装系统 [ActionMode.Callback2] 注入两个高优先级菜单项,同时透传
+ * 通过包装系统 [ActionMode.Callback2] 注入高优先级菜单项,同时透传
  * `onGetContentRect` 与其余全部系统项(复制 / 全选 / 选中「译」),普通网页与
- * 阅读模式(含原位双语译文)均可直接划词生成金句卡片。
+ * 阅读模式(含原位双语译文)均可直接划词保存摘录或生成摘录卡片。
  */
 internal class SelectionWebView(context: Context) : WebView(context) {
 
+    var onSaveExcerptSelected: ((quote: String, prefix: String, suffix: String) -> Unit)? = null
     var onAiExplainSelected: ((selected: String, context: String) -> Unit)? = null
     var onQuoteCardSelected: ((String) -> Unit)? = null
     var onCopyQuoteSelected: ((String) -> Unit)? = null
@@ -178,6 +179,13 @@ internal class SelectionWebView(context: Context) : WebView(context) {
 
             override fun onActionItemClicked(mode: ActionMode, item: MenuItem): Boolean {
                 when (item.itemId) {
+                    MENU_ID_SAVE_EXCERPT -> {
+                        readCurrentSelectionWithAnchor { quote, prefix, suffix ->
+                            mode.finish()
+                            if (quote != null) onSaveExcerptSelected?.invoke(quote, prefix, suffix)
+                        }
+                        return true
+                    }
                     MENU_ID_AI_EXPLAIN -> {
                         readCurrentSelectionWithContext { text, paragraph ->
                             mode.finish()
@@ -219,11 +227,19 @@ internal class SelectionWebView(context: Context) : WebView(context) {
         }
 
     private fun addSelectionItems(menu: Menu) {
+        if (menu.findItem(MENU_ID_SAVE_EXCERPT) == null) {
+            menu.add(
+                Menu.NONE,
+                MENU_ID_SAVE_EXCERPT,
+                0,
+                context.getString(R.string.webview_selection_save_excerpt)
+            )
+        }
         if (menu.findItem(MENU_ID_AI_EXPLAIN) == null) {
             menu.add(
                 Menu.NONE,
                 MENU_ID_AI_EXPLAIN,
-                0,
+                1,
                 context.getString(R.string.webview_selection_ai_explain)
             )
         }
@@ -231,7 +247,7 @@ internal class SelectionWebView(context: Context) : WebView(context) {
             menu.add(
                 Menu.NONE,
                 MENU_ID_QUOTE_CARD,
-                1,
+                2,
                 context.getString(R.string.webview_selection_quote_card)
             )
         }
@@ -239,7 +255,7 @@ internal class SelectionWebView(context: Context) : WebView(context) {
             menu.add(
                 Menu.NONE,
                 MENU_ID_COPY_QUOTE,
-                2,
+                3,
                 context.getString(R.string.webview_selection_copy_quote)
             )
         }
@@ -284,9 +300,51 @@ internal class SelectionWebView(context: Context) : WebView(context) {
         }
     }
 
+    /** 读取选区文本及前后各约 48 字符的上下文锚点，供保存摘录与正文高亮定位使用。 */
+    private fun readCurrentSelectionWithAnchor(
+        onReady: (quote: String?, prefix: String, suffix: String) -> Unit
+    ) {
+        val js = """
+            (function(){
+              try {
+                var s = window.getSelection();
+                if (!s || s.rangeCount === 0) return JSON.stringify({text:'',pre:'',suf:''});
+                var text = s.toString() || '';
+                var range = s.getRangeAt(0);
+                var root = document.getElementById('ainewshub-reader') || document.body;
+                var pre = '';
+                var suf = '';
+                if (root) {
+                  var preRange = document.createRange();
+                  preRange.selectNodeContents(root);
+                  preRange.setEnd(range.startContainer, range.startOffset);
+                  pre = preRange.toString();
+                  if (pre.length > 64) pre = pre.slice(pre.length - 64);
+
+                  var sufRange = document.createRange();
+                  sufRange.selectNodeContents(root);
+                  sufRange.setStart(range.endContainer, range.endOffset);
+                  suf = sufRange.toString();
+                  if (suf.length > 64) suf = suf.slice(0, 64);
+                }
+                return JSON.stringify({text: text, pre: pre, suf: suf});
+              } catch (e) { return JSON.stringify({text:'',pre:'',suf:''}); }
+            })();
+        """.trimIndent()
+        evaluateJavascript(js) { raw ->
+            val inner = raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
+            val obj = inner?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
+            val quote = obj?.optString("text")?.let { normalizeSelectionQuote(it) }
+            val pre = obj?.optString("pre").orEmpty()
+            val suf = obj?.optString("suf").orEmpty()
+            onReady(quote, pre, suf)
+        }
+    }
+
     private companion object {
         const val MENU_ID_AI_EXPLAIN = 0x5A1E_0000
         const val MENU_ID_QUOTE_CARD = 0x5A1E_0001
         const val MENU_ID_COPY_QUOTE = 0x5A1E_0002
+        const val MENU_ID_SAVE_EXCERPT = 0x5A1E_0003
     }
 }

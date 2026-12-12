@@ -58,6 +58,21 @@ class BackupJsonCodecTest {
                     tags = emptyList()
                 )
             ),
+            excerpts = listOf(
+                BackupExcerptItem(
+                    cleanUrl = "https://example.com/fav-1",
+                    url = "https://example.com/fav-1?utm_source=hn",
+                    title = "Compose Performance Deep Dive",
+                    host = "example.com",
+                    source = "GitHub Trending",
+                    quote = "Defer state reads to the layout phase.",
+                    prefix = "In Jetpack Compose, ",
+                    suffix = " This avoids recomposition.",
+                    note = "和列表滑动优化直接相关",
+                    createdAt = 1_796_805_000_000L,
+                    updatedAt = 1_796_806_000_000L
+                )
+            ),
             aiSummaries = listOf(
                 BackupAiSummaryItem(
                     cleanUrl = "https://example.com/fav-1",
@@ -86,7 +101,26 @@ class BackupJsonCodecTest {
         assertEquals(original, decoded)
         assertNull(decoded.readLater[1].source)
         assertNull(decoded.favorites[1].groupId)
+        assertEquals(1, decoded.excerpts.size)
+        assertEquals("和列表滑动优化直接相关", decoded.excerpts[0].note)
         assertEquals("思考过程：先分析重组根因再提炼要点", decoded.aiSummaries[0].reasoningContent)
+    }
+
+    @Test
+    fun `兼容解码 v1 备份文件且缺失 excerpts 时默认为空列表`() {
+        val v1Json = """
+            {
+              "app": "com.peng.ainewshub",
+              "schemaVersion": 1,
+              "exportedAt": 1796800000000,
+              "readLater": [],
+              "favorites": { "groups": [], "items": [] },
+              "aiSummaries": []
+            }
+        """.trimIndent()
+        val decoded = BackupJsonCodec.decode(v1Json)
+        assertEquals(1, decoded.schemaVersion)
+        assertTrue(decoded.excerpts.isEmpty())
     }
 
     @Test

@@ -9,6 +9,7 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
+import com.peng.ainewshub.data.repo.ArticleExcerptRepository
 import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
@@ -19,6 +20,7 @@ import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.ui.items.AiHotFeaturedScreen
 import com.peng.ainewshub.ui.items.AiSummariesScreen
 import com.peng.ainewshub.ui.items.BrowseHistoryScreen
+import com.peng.ainewshub.ui.items.ExcerptsScreen
 import com.peng.ainewshub.ui.items.FavoritesScreen
 import com.peng.ainewshub.ui.items.GitHubTrendingScreen
 import com.peng.ainewshub.ui.items.HackerNewsCommentsScreen
@@ -63,7 +65,8 @@ internal class PageEnv(
     val favoritesRepo: FavoritesRepository,
     val readLaterRepo: ReadLaterRepository,
     val articleSummaryRepo: ArticleSummaryRepository,
-    val articleSnapshotRepo: ArticleSnapshotRepository
+    val articleSnapshotRepo: ArticleSnapshotRepository,
+    val articleExcerptRepo: ArticleExcerptRepository
 )
 
 /**
@@ -119,6 +122,7 @@ internal fun PageView(
             readLaterRepo = env.readLaterRepo,
             articleSummaryRepo = env.articleSummaryRepo,
             articleSnapshotRepo = env.articleSnapshotRepo,
+            articleExcerptRepo = env.articleExcerptRepo,
             // 浏览历史仓库:阅读进度(「继续上次阅读」)按 URL 落库读取
             browseHistoryRepo = env.browseHistoryRepo,
             settingsStore = env.settingsStore,
@@ -249,6 +253,7 @@ internal fun PageView(
                 onOpenHistoryHub = { nav.push(Page.HistoryHub) },
                 onOpenReadLater = { nav.push(Page.ReadLater) },
                 onOpenFavorites = { nav.push(Page.Favorites) },
+                onOpenExcerpts = { nav.push(Page.Excerpts) },
                 onOpenAiSummaries = { nav.push(Page.AiSummaries) },
                 onOpenBrowseHistory = { nav.push(Page.BrowseHistory) },
                 onOpenSettings = onOpenSettings,
@@ -285,6 +290,13 @@ internal fun PageView(
         Page.Favorites -> FavoritesScreen(
             repo = env.favoritesRepo,
             snapshotRepo = env.articleSnapshotRepo,
+            onBack = onBack,
+            onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
+            listState = rememberLazyListState()
+        )
+        Page.Excerpts -> ExcerptsScreen(
+            repo = env.articleExcerptRepo,
+            darkTheme = darkTheme,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             listState = rememberLazyListState()

@@ -2,6 +2,7 @@ package com.peng.ainewshub.data.backup
 
 import androidx.room.withTransaction
 import com.peng.ainewshub.data.db.AppDatabase
+import com.peng.ainewshub.data.db.ArticleExcerptEntity
 import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.FavoriteEntity
 import com.peng.ainewshub.data.db.FavoriteGroupEntity
@@ -9,9 +10,13 @@ import com.peng.ainewshub.data.db.FavoriteTagEntity
 import com.peng.ainewshub.data.db.ReadLaterEntity
 import com.peng.ainewshub.data.net.WebTitleFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.MAX_EXCERPT_NOTE_CHARS
 import com.peng.ainewshub.data.repo.hostOf
 import com.peng.ainewshub.data.repo.isRecordable
+import com.peng.ainewshub.data.repo.normalizeExcerptKey
 import com.peng.ainewshub.data.repo.normalizeSummaryLang
+import com.peng.ainewshub.data.repo.sanitizeExcerptAnchor
+import com.peng.ainewshub.data.repo.sanitizeExcerptQuote
 import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -37,17 +42,20 @@ class BackupRepository(
 ) {
     private val favoriteDao = db.favoriteDao()
     private val readLaterDao = db.readLaterDao()
+    private val excerptDao = db.articleExcerptDao()
     private val summaryDao = db.articleSummaryDao()
 
-    /** 实时观察三类可备份资产的条数，供设置页副标题与导出弹层展示。 */
+    /** 实时观察四类可备份资产的条数，供设置页副标题与导出弹层展示。 */
     fun observeAssetCounts(): Flow<BackupAssetCounts> = combine(
         readLaterDao.observeCount(),
         favoriteDao.observeCount(),
+        excerptDao.observeCount(),
         summaryDao.observeCount()
-    ) { readLater, favorites, summaries ->
+    ) { readLater, favorites, excerpts, summaries ->
         BackupAssetCounts(
             readLater = readLater,
             favorites = favorites,
+            excerpts = excerpts,
             aiSummaries = summaries
         )
     }
@@ -95,6 +103,26 @@ class BackupRepository(
             favorites = emptyList()
         }
 
+        val excerpts = if (selection.includeExcerpts) {
+            excerptDao.getAll().map { e ->
+                BackupExcerptItem(
+                    cleanUrl = e.cleanUrl,
+                    url = e.url,
+                    title = e.title,
+                    host = e.host,
+                    source = e.source,
+                    quote = e.quote,
+                    prefix = e.prefix,
+                    suffix = e.suffix,
+                    note = e.note,
+                    createdAt = e.createdAt,
+                    updatedAt = e.updatedAt
+                )
+            }
+        } else {
+            emptyList()
+        }
+
         val aiSummaries = if (selection.includeAiSummaries) {
             summaryDao.getAll().map { s ->
                 BackupAiSummaryItem(
@@ -128,6 +156,7 @@ class BackupRepository(
             readLater = readLater,
             favoriteGroups = favoriteGroups,
             favorites = favorites,
+            excerpts = excerpts,
             aiSummaries = aiSummaries
         )
     }
@@ -179,6 +208,9 @@ class BackupRepository(
         var favoritesSkipped = 0
         var readLaterAdded = 0
         var readLaterSkipped = 0
+        var excerptsAdded = 0
+        var excerptsMerged = 0
+        var excerptsSkipped = 0
         var aiSummariesAdded = 0
         var aiSummariesUpdated = 0
         var aiSummariesSkipped = 0
@@ -335,7 +367,69 @@ class BackupRepository(
                 }
             }
 
-            // 4. AI 总结：按 (cleanUrl, lang) 复合主键匹配，冲突时按 generatedAt 取较新版本
+            // 4. 摘录：按 (cleanUrl, normalizedQuote) 去重；已存在时互补想法与前后文锚点
+            val existingExcerpts = excerptDao.getAll()
+                .associateBy { it.cleanUrl to normalizeExcerptKey(it.quote) }
+                .toMutableMap()
+
+            for (item in doc.excerpts) {
+                val rawUrl = item.url.trim().ifEmpty { item.cleanUrl.trim() }
+                val clean = cleanShareUrl(item.cleanUrl.trim().ifEmpty { rawUrl })
+                val cleanQuote = sanitizeExcerptQuote(item.quote)
+                if (clean.isEmpty() || cleanQuote.isEmpty()) continue
+
+                val cleanPrefix = sanitizeExcerptAnchor(item.prefix, keepEnd = true)
+                val cleanSuffix = sanitizeExcerptAnchor(item.suffix, keepEnd = false)
+                val cleanNote = item.note.trim().take(MAX_EXCERPT_NOTE_CHARS)
+                val key = clean to normalizeExcerptKey(cleanQuote)
+                val local = existingExcerpts[key]
+                if (local == null) {
+                    val createdAt = item.createdAt.takeIf { it > 0L } ?: now
+                    val updatedAt = item.updatedAt.takeIf { it > 0L } ?: createdAt
+                    val entity = ArticleExcerptEntity(
+                        cleanUrl = clean,
+                        url = rawUrl.ifEmpty { clean },
+                        title = item.title.trim().ifEmpty { rawUrl.ifEmpty { clean } },
+                        host = item.host.trim().ifEmpty { hostOf(rawUrl.ifEmpty { clean }) },
+                        source = item.source?.trim()?.takeIf { it.isNotEmpty() },
+                        quote = cleanQuote,
+                        prefix = cleanPrefix,
+                        suffix = cleanSuffix,
+                        note = cleanNote,
+                        createdAt = createdAt,
+                        updatedAt = updatedAt
+                    )
+                    val newId = excerptDao.insert(entity)
+                    existingExcerpts[key] = entity.copy(id = newId)
+                    excerptsAdded++
+                } else {
+                    var changed = false
+                    var updated = local
+                    if (local.note.isBlank() && cleanNote.isNotBlank()) {
+                        excerptDao.updateNote(local.id, cleanNote, now)
+                        updated = updated.copy(note = cleanNote, updatedAt = now)
+                        changed = true
+                    }
+                    if (
+                        (local.prefix.isBlank() && cleanPrefix.isNotBlank()) ||
+                        (local.suffix.isBlank() && cleanSuffix.isNotBlank())
+                    ) {
+                        val mergedPrefix = local.prefix.ifBlank { cleanPrefix }
+                        val mergedSuffix = local.suffix.ifBlank { cleanSuffix }
+                        excerptDao.updateAnchor(local.id, mergedPrefix, mergedSuffix, now)
+                        updated = updated.copy(prefix = mergedPrefix, suffix = mergedSuffix, updatedAt = now)
+                        changed = true
+                    }
+                    if (changed) {
+                        existingExcerpts[key] = updated
+                        excerptsMerged++
+                    } else {
+                        excerptsSkipped++
+                    }
+                }
+            }
+
+            // 5. AI 总结：按 (cleanUrl, lang) 复合主键匹配，冲突时按 generatedAt 取较新版本
             val existingSummaries = summaryDao.getAll()
                 .associateBy { it.cleanUrl to it.lang }
                 .toMutableMap()
@@ -393,6 +487,9 @@ class BackupRepository(
             favoritesMerged = favoritesMerged,
             favoritesSkipped = favoritesSkipped,
             groupsAdded = groupsAdded,
+            excerptsAdded = excerptsAdded,
+            excerptsMerged = excerptsMerged,
+            excerptsSkipped = excerptsSkipped,
             aiSummariesAdded = aiSummariesAdded,
             aiSummariesUpdated = aiSummariesUpdated,
             aiSummariesSkipped = aiSummariesSkipped

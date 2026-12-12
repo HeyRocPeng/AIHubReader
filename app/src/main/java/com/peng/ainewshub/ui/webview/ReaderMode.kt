@@ -284,6 +284,15 @@ body[data-tr-mode="translated"] .ainewshub-tr[data-tr-tag="H2"] { font-size:1.25
 body[data-tr-mode="translated"] .ainewshub-tr[data-tr-tag="H3"],
 body[data-tr-mode="translated"] .ainewshub-tr[data-tr-tag="H4"] { font-size:1.1em; margin:0.8em 0 0.45em; }
 body[data-tr-mode="translated"] li > .ainewshub-tr { margin:0.15em 0 0.35em; }
+/* 摘录正文高亮（纸墨暖底 + 细底线，亮/暗主题自适应） */
+mark.ainewshub-hl { background:rgba(217,119,6,0.18); color:inherit; border-radius:3px;
+                    padding:0.04em 0; border-bottom:1.5px solid rgba(185,59,29,0.42);
+                    cursor:pointer; transition:background-color .25s ease; }
+mark.ainewshub-hl.ainewshub-hl-flash { background:rgba(185,59,29,0.34); }
+@media (prefers-color-scheme: dark) {
+  mark.ainewshub-hl { background:rgba(224,122,86,0.24); border-bottom-color:rgba(224,122,86,0.58); }
+  mark.ainewshub-hl.ainewshub-hl-flash { background:rgba(224,122,86,0.44); }
+}
 </style>
 </head>
 <body data-tr-mode="bilingual">

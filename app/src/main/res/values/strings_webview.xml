@@ -141,4 +141,21 @@
     <string name="webview_explain_loading">正在解读…</string>
     <string name="webview_explain_copied">已复制解释</string>
     <string name="webview_tr_continue">继续翻译</string>
+
+    <!-- ===== 划词保存摘录与正文高亮 ===== -->
+    <string name="webview_selection_save_excerpt">保存摘录</string>
+    <string name="webview_menu_page_excerpts">本文摘录（%1$d）</string>
+    <string name="webview_toast_excerpt_saved">已保存摘录</string>
+    <string name="webview_toast_excerpt_exists">已摘录过该段</string>
+    <string name="excerpt_toast_add_note">写点想法</string>
+    <string name="excerpt_toast_edit_note">编辑想法</string>
+    <string name="excerpt_toast_note_saved">已保存想法</string>
+    <string name="excerpt_toast_deleted">已删除摘录</string>
+    <string name="excerpt_sheet_title">摘录详情</string>
+    <string name="excerpt_note_label">个人想法（可选）</string>
+    <string name="excerpt_note_placeholder">记录当下的思考、关联或疑问…</string>
+    <string name="excerpt_note_save">保存想法</string>
+    <string name="excerpt_action_open_original">打开原文</string>
+    <string name="excerpt_action_delete">删除摘录</string>
+    <string name="excerpt_action_locate">定位原文</string>
 </resources>

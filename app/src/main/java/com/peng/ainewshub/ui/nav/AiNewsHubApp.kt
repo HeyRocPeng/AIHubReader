@@ -44,6 +44,7 @@ import com.peng.ainewshub.data.prefs.AiConfig
 import com.peng.ainewshub.data.prefs.AiConfigStore
 import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.db.AppDatabase
+import com.peng.ainewshub.data.repo.ArticleExcerptRepository
 import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
@@ -170,6 +171,10 @@ internal fun AiNewsHubApp(
     // AI 总结仓库(进程级单例):持久化于 Room article_summaries 表。
     val articleSummaryRepo = remember {
         ArticleSummaryRepository(appContext, AppDatabase.get(appContext).articleSummaryDao())
+    }
+    // 文章摘录仓库(进程级单例):持久化于 Room article_excerpts 表。
+    val articleExcerptRepo = remember {
+        ArticleExcerptRepository(AppDatabase.get(appContext).articleExcerptDao())
     }
 
     // 主题模式 + 字号档位:订阅持久化 Flow。Flow 首帧前用默认值(System),
@@ -497,7 +502,8 @@ internal fun AiNewsHubApp(
         favoritesRepo = favoritesRepo,
         readLaterRepo = readLaterRepo,
         articleSummaryRepo = articleSummaryRepo,
-        articleSnapshotRepo = articleSnapshotRepo
+        articleSnapshotRepo = articleSnapshotRepo,
+        articleExcerptRepo = articleExcerptRepo
     )
     val displayControls = DisplayControls(
         prefs = displayPrefs,

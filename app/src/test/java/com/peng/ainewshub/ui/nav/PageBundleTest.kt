@@ -45,6 +45,7 @@ class PageBundleTest {
         Page.Sources,
         Page.BrowseHistory,
         Page.Favorites,
+        Page.Excerpts,
         Page.AiSummaries,
         Page.ReadLater,
         Page.HistoryHub,
