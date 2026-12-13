@@ -4,8 +4,8 @@
 
 > A quiet, paper-ink Android client for daily AI news, Read Later triage, and distraction-free deep reading with restrained AI — zero accounts, zero telemetry.
 
-[![Build](https://github.com/burgessjp/AIHubReader/actions/workflows/build.yml/badge.svg)](https://github.com/burgessjp/AIHubReader/actions/workflows/build.yml)
-[![Release](https://github.com/burgessjp/AIHubReader/actions/workflows/release.yml/badge.svg)](https://github.com/burgessjp/AIHubReader/releases)
+[![Build](https://github.com/HeyRocPeng/AIHubReader/actions/workflows/build.yml/badge.svg)](https://github.com/HeyRocPeng/AIHubReader/actions/workflows/build.yml)
+[![Release](https://github.com/HeyRocPeng/AIHubReader/actions/workflows/release.yml/badge.svg)](https://github.com/HeyRocPeng/AIHubReader/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF.svg)](https://kotlinlang.org)
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
@@ -15,10 +15,10 @@
 
 ## Download
 
-[![Release](https://img.shields.io/github/v/release/burgessjp/AIHubReader?label=Latest%20release)](https://github.com/burgessjp/AIHubReader/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/burgessjp/AIHubReader/total?label=APK%20downloads)](https://github.com/burgessjp/AIHubReader/releases/latest)
+[![Release](https://img.shields.io/github/v/release/HeyRocPeng/AIHubReader?label=Latest%20release)](https://github.com/HeyRocPeng/AIHubReader/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/HeyRocPeng/AIHubReader/total?label=APK%20downloads)](https://github.com/HeyRocPeng/AIHubReader/releases/latest)
 
-Download the latest APK from the [Releases](https://github.com/burgessjp/AIHubReader/releases/latest) page.
+Download the latest APK from the [Releases](https://github.com/HeyRocPeng/AIHubReader/releases/latest) page.
 
 ## Philosophy & Why use it
 

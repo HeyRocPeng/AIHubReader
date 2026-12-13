@@ -291,8 +291,8 @@ fun AboutScreen(
                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
                     SettingsRow(
                         title = projectSourceTitle,
-                        subtitle = "GitHub · burgessjp/AIHubReader",
-                        onClick = { onOpenUrl("https://github.com/burgessjp/AIHubReader", projectSourceTitle) }
+                        subtitle = "GitHub · HeyRocPeng/AIHubReader",
+                        onClick = { onOpenUrl("https://github.com/HeyRocPeng/AIHubReader", projectSourceTitle) }
                     )
                 }
             }

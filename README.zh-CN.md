@@ -4,8 +4,8 @@
 
 > 一款现代纸墨风 Android AI 资讯聚合与精读客户端 -- 速览今日资讯、随手存入稍后读、内置沉浸精读与克制 AI 辅助消化，零账号、零遥测。
 
-[![Build](https://github.com/burgessjp/AIHubReader/actions/workflows/build.yml/badge.svg)](https://github.com/burgessjp/AIHubReader/actions/workflows/build.yml)
-[![Release](https://github.com/burgessjp/AIHubReader/actions/workflows/release.yml/badge.svg)](https://github.com/burgessjp/AIHubReader/releases)
+[![Build](https://github.com/HeyRocPeng/AIHubReader/actions/workflows/build.yml/badge.svg)](https://github.com/HeyRocPeng/AIHubReader/actions/workflows/build.yml)
+[![Release](https://github.com/HeyRocPeng/AIHubReader/actions/workflows/release.yml/badge.svg)](https://github.com/HeyRocPeng/AIHubReader/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-2.0.21-7F52FF.svg)](https://kotlinlang.org)
 [![minSdk](https://img.shields.io/badge/minSDK-24%20(Android%207.0)-green.svg)](https://developer.android.com/about/versions/nougat)
@@ -15,10 +15,10 @@
 
 ## 下载
 
-[![Release](https://img.shields.io/github/v/release/burgessjp/AIHubReader?label=最新版本)](https://github.com/burgessjp/AIHubReader/releases/latest)
-[![Downloads](https://img.shields.io/github/downloads/burgessjp/AIHubReader/total?label=APK%20下载量)](https://github.com/burgessjp/AIHubReader/releases/latest)
+[![Release](https://img.shields.io/github/v/release/HeyRocPeng/AIHubReader?label=最新版本)](https://github.com/HeyRocPeng/AIHubReader/releases/latest)
+[![Downloads](https://img.shields.io/github/downloads/HeyRocPeng/AIHubReader/total?label=APK%20下载量)](https://github.com/HeyRocPeng/AIHubReader/releases/latest)
 
-从 [Releases](https://github.com/burgessjp/AIHubReader/releases/latest) 页面下载最新 APK。
+从 [Releases](https://github.com/HeyRocPeng/AIHubReader/releases/latest) 页面下载最新 APK。
 
 ## 核心理念与为什么用它
 

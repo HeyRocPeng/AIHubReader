@@ -17,10 +17,10 @@ class MarkdownLinesTest {
     fun `GitHub 自动生成 body 去符号拆行`() {
         val md = """
             ## What's Changed
-            * feat: add background download by @burgessjp in #12
-            * fix: sheet state loss by @burgessjp in #13
+            * feat: add background download by @HeyRocPeng in #12
+            * fix: sheet state loss by @HeyRocPeng in #13
 
-            **Full Changelog:** https://github.com/burgessjp/AIHubReader/compare/v1.2.0...v1.3.0
+            **Full Changelog:** https://github.com/HeyRocPeng/AIHubReader/compare/v1.2.0...v1.3.0
         """.trimIndent()
 
         val lines = markdownLines(md)
@@ -28,12 +28,12 @@ class MarkdownLinesTest {
         assertEquals(4, lines.size)
         assertEquals(MarkdownishLine(heading = true, text = "What's Changed"), lines[0])
         assertEquals(
-            MarkdownishLine(heading = false, text = "• feat: add background download by @burgessjp in #12"),
+            MarkdownishLine(heading = false, text = "• feat: add background download by @HeyRocPeng in #12"),
             lines[1]
         )
         // 加粗标记原样保留,由渲染层(renderBoldLine)转 AnnotatedString
         assertEquals(
-            MarkdownishLine(heading = false, text = "**Full Changelog:** https://github.com/burgessjp/AIHubReader/compare/v1.2.0...v1.3.0"),
+            MarkdownishLine(heading = false, text = "**Full Changelog:** https://github.com/HeyRocPeng/AIHubReader/compare/v1.2.0...v1.3.0"),
             lines[3]
         )
     }
