@@ -26,9 +26,25 @@ internal sealed interface Page {
      */
     val navStyle: PageNavStyle get() = PageNavStyle.PUSH
 
+    /**
+     * 宽屏(平板 / 折叠屏展开)下是否铺满整屏宽度。
+     * 默认 false:由顶层容器居中限制为可读专栏宽度(760dp),避免长文本/列表横向过度拉伸;
+     * 仅 WebView(网页自带排版、阅读模式内置 680px 限宽)与纯 Canvas 词云页铺满全宽。
+     */
+    val usesFullWidth: Boolean get() = false
+
+    /**
+     * 宽屏(>= 840dp)下是否作为 List-Detail 双栏的右侧详情页展示。
+     * WebView 与 HackerNews 评论树均属详情阅读页：从任意完整榜单或列表点入时保留左栏列表。
+     */
+    val isSplitDetail: Boolean get() = false
+
     // title 无默认值:占位文案随语言取词,两处构造点(openUrl / pageFromBundle)均显式传入
     // source:来源标签(如 "GitHub Trending"),随 Page 传递供收藏落库;可空
-    data class Web(val url: String, val title: String, val source: String? = null) : Page
+    data class Web(val url: String, val title: String, val source: String? = null) : Page {
+        override val usesFullWidth: Boolean get() = true
+        override val isSplitDetail: Boolean get() = true
+    }
     /**
      * 本地搜索 —— 独立页:查设备内 Room 索引(浏览过的 8 源批次),今天页右下角
      * 浮动块进入(空初始词);热词词条「查看全部」/词云词条点击带词进入
@@ -47,7 +63,9 @@ internal sealed interface Page {
     /** 更新日志 —— 各版本新增/修复/改进(读构建时打包的 CHANGELOG.md),从「更多」/「关于」页进入。 */
     data object Changelog : Page
     data object HackerNews : Page
-    data class HackerNewsComments(val story: HackerNewsStory) : Page
+    data class HackerNewsComments(val story: HackerNewsStory) : Page {
+        override val isSplitDetail: Boolean get() = true
+    }
     data object GitHubTrending : Page
     data object StormzhangAiNews : Page
     data object HuggingFacePapers : Page
@@ -76,7 +94,9 @@ internal sealed interface Page {
     /** 历史热词 —— 指定日期的热词榜页(复用趋势内容实现;从热词页「历史热词」弹层进入)。 */
     data class TrendsDate(val date: String) : Page
     /** 趋势词云 —— 近窗口期热词的词云全景页(趋势 Tab caption 行进入,纯 Canvas 无列表)。 */
-    data object TrendsCloud : Page
+    data object TrendsCloud : Page {
+        override val usesFullWidth: Boolean get() = true
+    }
     /**
      * 热词榜 —— 近 N 天热词趋势二级页(原「热词」根 tab 下段拆出),由搜索页
      * 热词栏的「完整榜单 ›」进入。
@@ -187,13 +207,16 @@ internal data class NavEntry(val id: Long, val page: Page)
 internal sealed interface Screen {
     val navStyle: PageNavStyle
     val stateKey: Long
+    val usesFullWidth: Boolean
 
     data object RootShell : Screen {
         override val navStyle = PageNavStyle.NONE
         override val stateKey = 0L
+        override val usesFullWidth = false
     }
     data class Secondary(val page: Page, override val stateKey: Long = 0L) : Screen {
         override val navStyle get() = page.navStyle
+        override val usesFullWidth get() = page.usesFullWidth
     }
 }
 

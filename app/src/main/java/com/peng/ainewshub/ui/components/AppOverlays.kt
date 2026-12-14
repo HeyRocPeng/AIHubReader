@@ -18,13 +18,16 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -55,6 +58,12 @@ import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.theme.LocalAppDarkTheme
 
 private const val DIALOG_BTN_PRESSED_SCALE = 0.97f
+
+/** 对话框在宽屏(平板 / 折叠屏横屏)下的最大宽度。 */
+private val DIALOG_MAX_WIDTH = 420.dp
+
+/** 底部弹层在宽屏下的最大宽度(与 420dp 对话框、760dp 专栏形成清晰视觉层级)。 */
+private val BOTTOM_SHEET_MAX_WIDTH = 560.dp
 
 /**
  * 全 App 统一对话框 —— 替代默认 MD3 [androidx.compose.material3.AlertDialog]。
@@ -102,9 +111,11 @@ fun AppDialog(
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth()
+                // 避让软键盘与屏幕边距；widthIn 必须先于 fillMaxWidth 才能在平板横屏下真正收窄到 420dp
+                .imePadding()
                 .padding(horizontal = 24.dp, vertical = 16.dp)
-                .widthIn(max = 400.dp)
+                .widthIn(max = DIALOG_MAX_WIDTH)
+                .fillMaxWidth()
                 .graphicsLayer {
                     alpha = enterAlpha.value
                     scaleX = enterScale.value
@@ -129,7 +140,15 @@ fun AppDialog(
                     color = cs.onSurface
                 )
                 Spacer(Modifier.height(12.dp))
-                content()
+                // fill = false 保证短内容按实际高度紧凑包住；横屏矮屏或弹键盘时仅正文区内部滚动，
+                // 标题与底部确认/取消按钮始终可见不被裁切。
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false)
+                        .verticalScroll(rememberScrollState()),
+                    content = content
+                )
                 Spacer(Modifier.height(20.dp))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -275,6 +294,7 @@ fun AppBottomSheet(
             .padding(top = 8.dp)
             .then(modifier),
         sheetState = sheetState,
+        sheetMaxWidth = BOTTOM_SHEET_MAX_WIDTH,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         containerColor = functionalCardColor(),
         contentColor = cs.onSurface,

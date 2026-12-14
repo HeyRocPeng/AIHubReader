@@ -23,9 +23,12 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -97,7 +100,6 @@ internal fun AiSummarySheet(
     onCancelLoading: () -> Unit = {}
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    val cs = MaterialTheme.colorScheme
 
     // 一旦本次弹层经历过流式生成,从 Loading 到 Success 始终锁定同一高度,避免完成瞬间二次跳变;
     // 从缓存/历史记录直接打开 Success 时保持自适应高度。
@@ -106,6 +108,86 @@ internal fun AiSummarySheet(
         lockSheetHeight = true
     }
 
+    AppBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState
+    ) {
+        AiSummaryPanelBody(
+            title = title,
+            host = host,
+            state = state,
+            fillHeight = lockSheetHeight,
+            showCloseButton = false,
+            onClose = onDismiss,
+            onRegenerate = onRegenerate,
+            onCopy = onCopy,
+            onShareCard = onShareCard,
+            onOpenOriginal = onOpenOriginal,
+            onCancelLoading = onCancelLoading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(if (lockSheetHeight) Modifier.fillMaxHeight(0.78f) else Modifier)
+                .navigationBarsPadding()
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 20.dp)
+        )
+    }
+}
+
+/**
+ * 宽屏右侧停靠面板版 AI 总结 —— 与 [AiSummarySheet] 共用正文排版与流式逻辑，
+ * 贴靠在 WebView 右侧（不遮挡原文、可对照滚动），顶部提供关闭图标。
+ */
+@Composable
+internal fun AiSummarySidePanel(
+    title: String,
+    host: String,
+    state: AiSummaryUiState,
+    onDismiss: () -> Unit,
+    onRegenerate: (() -> Unit)? = null,
+    onCopy: (ArticleSummary) -> Unit,
+    onShareCard: ((ArticleSummary) -> Unit)? = null,
+    onOpenOriginal: (() -> Unit)? = null,
+    onCancelLoading: () -> Unit = {},
+    modifier: Modifier = Modifier
+) {
+    AiSummaryPanelBody(
+        title = title,
+        host = host,
+        state = state,
+        fillHeight = true,
+        showCloseButton = true,
+        onClose = onDismiss,
+        onRegenerate = onRegenerate,
+        onCopy = onCopy,
+        onShareCard = onShareCard,
+        onOpenOriginal = onOpenOriginal,
+        onCancelLoading = onCancelLoading,
+        modifier = modifier
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surface)
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+    )
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiSummaryPanelBody(
+    title: String,
+    host: String,
+    state: AiSummaryUiState,
+    fillHeight: Boolean,
+    showCloseButton: Boolean,
+    onClose: () -> Unit,
+    onRegenerate: (() -> Unit)?,
+    onCopy: (ArticleSummary) -> Unit,
+    onShareCard: ((ArticleSummary) -> Unit)?,
+    onOpenOriginal: (() -> Unit)?,
+    onCancelLoading: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
     val scrollState = rememberScrollState()
     var autoFollow by remember { mutableStateOf(true) }
     val reasoningSaveKey = if (state is AiSummaryUiState.Success && state.summary.fromCache) {
@@ -145,18 +227,7 @@ internal fun AiSummarySheet(
         }
     }
 
-    AppBottomSheet(
-        onDismissRequest = onDismiss,
-        sheetState = sheetState
-    ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (lockSheetHeight) Modifier.fillMaxHeight(0.78f) else Modifier)
-                .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 20.dp)
-        ) {
+    Column(modifier = modifier) {
             // 顶部标题与操作行(加载态与成功态同高,防止分割线下移)
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -238,6 +309,19 @@ internal fun AiSummarySheet(
                     }
                     is AiSummaryUiState.Error -> Unit
                 }
+                if (showCloseButton) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.webview_side_panel_close),
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onClose)
+                            .padding(6.dp)
+                            .size(18.dp)
+                    )
+                }
             }
 
             if (title.isNotBlank() || host.isNotBlank()) {
@@ -299,7 +383,7 @@ internal fun AiSummarySheet(
             HorizontalDivider(color = cs.outlineVariant, thickness = 0.5.dp)
             Spacer(Modifier.height(16.dp))
 
-            val bodyModifier = if (lockSheetHeight) {
+            val bodyModifier = if (fillHeight) {
                 Modifier.fillMaxWidth().weight(1f)
             } else {
                 Modifier.fillMaxWidth()
@@ -341,7 +425,6 @@ internal fun AiSummarySheet(
                 }
             }
         }
-    }
 }
 
 @Composable

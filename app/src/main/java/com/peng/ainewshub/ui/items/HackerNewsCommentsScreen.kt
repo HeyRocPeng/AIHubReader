@@ -25,6 +25,9 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.outlined.CloseFullscreen
+import androidx.compose.material.icons.outlined.OpenInFull
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -65,6 +68,7 @@ import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.NewsCardSkeletonList
 import com.peng.ainewshub.ui.components.InlineTranslateButton
 import com.peng.ainewshub.ui.components.TranslatedText
@@ -93,7 +97,10 @@ fun HackerNewsCommentsScreen(
     onOpenSettings: () -> Unit,
     // 滚动状态由 MainActivity 按 Page 持有:进 WebView 返回后保持位置
     listState: LazyListState,
-    vm: HackerNewsCommentsViewModel = viewModel(key = "hn-comments-${story.id}")
+    vm: HackerNewsCommentsViewModel = viewModel(key = "hn-comments-${story.id}"),
+    isSplitPane: Boolean = false,
+    isSplitFullscreen: Boolean = false,
+    onToggleSplitFullscreen: (() -> Unit)? = null
 ) {
     val state by vm.state.collectAsStateWithLifecycle()
     val config by vm.configFlow.collectAsStateWithLifecycle(initialValue = com.peng.ainewshub.data.prefs.AiConfig())
@@ -144,7 +151,36 @@ fun HackerNewsCommentsScreen(
             AppTopBar(
                 title = stringResource(R.string.hn_comments_title),
                 titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = { TopBarBackButton(onClick = onBack) }
+                navigationIcon = {
+                    if (isSplitPane) {
+                        TopBarIconButton(
+                            onClick = onBack,
+                            icon = Icons.Rounded.Close,
+                            contentDescription = stringResource(R.string.webview_side_panel_close)
+                        )
+                    } else {
+                        TopBarBackButton(onClick = onBack)
+                    }
+                },
+                actions = {
+                    if (onToggleSplitFullscreen != null) {
+                        TopBarIconButton(
+                            onClick = onToggleSplitFullscreen,
+                            icon = if (isSplitFullscreen) {
+                                Icons.Outlined.CloseFullscreen
+                            } else {
+                                Icons.Outlined.OpenInFull
+                            },
+                            contentDescription = stringResource(
+                                if (isSplitFullscreen) {
+                                    R.string.webview_split_collapse
+                                } else {
+                                    R.string.webview_split_expand
+                                }
+                            )
+                        )
+                    }
+                }
             )
         }
     ) { padding ->

@@ -323,6 +323,7 @@ private fun HistoryDatePickerSheet(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .heightIn(max = 460.dp)
             ) {
                 grouped.forEach { (ym, monthDates) ->

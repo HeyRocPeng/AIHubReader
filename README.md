@@ -66,6 +66,7 @@ Every link in the app opens in-app, never in an external browser, keeping long E
 - **In-place bilingual translation** (runtime, user-supplied key): preserves images, code blocks, and tables with bilingual / translation-only / original switching; articles beyond the 12,000-character cap offer a "Continue translating" bar on demand so tokens aren't wasted and text isn't silently truncated
 - **Selection AI Explain & excerpt cards**: an "AI Explain" action lives inside the system text-selection `ActionMode` to stream contextual explanations of jargon or dense sentences (with paragraph context), plus shareable excerpt cards and the system-wide "译" text-selection translation entry
 - **Full web essentials**: image lightbox, bottom-bar star to save to Favorites (with a quick-organize prompt), Read Later action in the overflow menu, web downloads, HTML5 video fullscreen, long-press image/link actions, automatic dark theme, and system font scaling
+- **Tablet & foldable adaptive reading**: centered magazine column layout on medium screens, automatic List-Detail split pane (`>= 840dp`, with one-tap fullscreen toggle) for articles and HackerNews threads, side-by-side docked AI Summary / AI Explain panel (`>= 720dp`), and zero WebView reload across fold/unfold, rotation, or split-screen resizing
 
 ### Read Later, Favorites & personal library
 

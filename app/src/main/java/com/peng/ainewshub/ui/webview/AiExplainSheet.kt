@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -14,10 +15,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -54,20 +59,72 @@ internal fun AiExplainSheet(
     onCopy: (String) -> Unit,
     onCancel: () -> Unit
 ) {
-    val cs = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
     AppBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState
     ) {
-        Column(
+        AiExplainPanelBody(
+            selectedText = selectedText,
+            state = state,
+            showCloseButton = false,
+            onClose = onDismiss,
+            onRetry = onRetry,
+            onCopy = onCopy,
+            onCancel = onCancel,
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
                 .padding(horizontal = 20.dp)
                 .padding(bottom = 20.dp)
-        ) {
+        )
+    }
+}
+
+/**
+ * 宽屏右侧停靠面板版划词 AI 解释 —— 与 [AiExplainSheet] 共用正文与流式逻辑，
+ * 贴靠在 WebView 右侧方便边看原文边读解释。
+ */
+@Composable
+internal fun AiExplainSidePanel(
+    selectedText: String,
+    state: AiExplainUiState,
+    onDismiss: () -> Unit,
+    onRetry: () -> Unit,
+    onCopy: (String) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    AiExplainPanelBody(
+        selectedText = selectedText,
+        state = state,
+        showCloseButton = true,
+        onClose = onDismiss,
+        onRetry = onRetry,
+        onCopy = onCopy,
+        onCancel = onCancel,
+        modifier = modifier
+            .fillMaxHeight()
+            .background(MaterialTheme.colorScheme.surface)
+            .navigationBarsPadding()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+    )
+}
+
+@Composable
+private fun AiExplainPanelBody(
+    selectedText: String,
+    state: AiExplainUiState,
+    showCloseButton: Boolean,
+    onClose: () -> Unit,
+    onRetry: () -> Unit,
+    onCopy: (String) -> Unit,
+    onCancel: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val cs = MaterialTheme.colorScheme
+    Column(modifier = modifier) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -98,6 +155,19 @@ internal fun AiExplainSheet(
                             .clip(MaterialTheme.shapes.small)
                             .clickable { onCopy(state.text) }
                             .padding(horizontal = 8.dp, vertical = 6.dp)
+                    )
+                }
+                if (showCloseButton) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = stringResource(R.string.webview_side_panel_close),
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier
+                            .padding(start = 4.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onClose)
+                            .padding(6.dp)
+                            .size(18.dp)
                     )
                 }
             }
@@ -195,7 +265,6 @@ internal fun AiExplainSheet(
                 }
             }
         }
-    }
 }
 
 /** 构造划词 AI 解释的 system / user prompt。 */

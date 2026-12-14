@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.activity.BackEventCompat
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.enableEdgeToEdge
 import androidx.core.view.WindowCompat
@@ -22,22 +23,37 @@ import androidx.compose.animation.core.tween
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.prefs.AiConfig
@@ -99,6 +115,16 @@ private const val OFFLINE_NOTICE_DURATION_MS = 5_000L
 
 /** 离线提示的 tag:恢复在线时据此识别并提前淡出当前离线胶囊。 */
 private const val OFFLINE_NOTICE_TAG = "offline"
+
+/** 宽屏(平板 / 折叠屏展开)下列表与阅读页的最大专栏宽度:手机上无感知,大屏居中呈现纸墨报刊版面。 */
+private val READABLE_CONTENT_MAX_WIDTH = 760.dp
+
+/** 宽屏 List-Detail 双栏启用阈值(对齐 Material 3 Expanded 宽度断点 840dp)。 */
+private val SPLIT_PANE_MIN_WIDTH = 840.dp
+
+/** 双栏模式下左侧列表栏的最小与最大宽度边界。 */
+private val SPLIT_LEFT_PANE_MIN_WIDTH = 340.dp
+private val SPLIT_LEFT_PANE_MAX_WIDTH = 460.dp
 
 /**
  * App 顶层路由 —— 单根页 + 单栈导航。
@@ -411,86 +437,22 @@ internal fun AiNewsHubApp(
     val navTransitionState = remember { SeekableTransitionState(screen) }
     val navTransition = rememberTransition(navTransitionState, label = "nav")
 
-    // 转场期拦截用户侧重复 push:首帧 push 后 nav.screen 立即领先 currentState,
-    // 同步拦截同帧双击与 350ms 退出页误触;预测返回拖动手势期间同样拦截。
-    nav.isTransitioningProvider = {
-        navTransitionState.currentState != nav.screen ||
-            navTransitionState.currentState != navTransitionState.targetState ||
-            seekMode
+    // 宽屏双栏下的「一键全屏精读」开关:离开详情页时自动复位。
+    var splitDetailFullscreen by rememberSaveable { mutableStateOf(false) }
+    val topEntry = nav.entries.lastOrNull()
+    val isDetailOnTop = topEntry?.page?.isSplitDetail == true
+    LaunchedEffect(isDetailOnTop) {
+        if (!isDetailOnTop) splitDetailFullscreen = false
     }
 
-    // 非手势导航(push / pop / 切页 / 顶栏返回):screen 变化即补间到目标页。
-    // 预测返回手势完成后的 pop 不会触发二次动画(此时 targetState 已是目标页)。
-    LaunchedEffect(screen) {
-        if (navTransitionState.currentState != screen &&
-            navTransitionState.targetState != screen
-        ) {
-            navTransitionState.animateTo(screen)
-        }
-    }
-
-    // 系统返回 + 预测返回手势(替换原根 BackHandler;本身是 OnBackPressedCallback。
-    // WebView 内层 BackHandler 后组合、优先级更高,网页历史优先行为不变):
-    // 手势进度实时 seek 到返回目标页;松手完成则播完剩余动画后 pop;中途取消则回弹。
-    // 返回键触发时 progress 流零事件直接完成 → seekMode 保持 false,
-    // 走 pageTransition 的 emphasized 返回动画(API < 34 同此路径)。
-    PredictiveBackHandler(enabled = !isRoot) { progress ->
-        val from = screen
-        val to: Screen = if (nav.entries.size > 1) {
-            val prev = nav.entries[nav.entries.lastIndex - 1]
-            Screen.Secondary(prev.page, prev.id)
-        } else {
-            Screen.RootShell
-        }
-        nav.isNavigatingBack = true
-        try {
-            progress.collect { event ->
-                // 首个手势事件到达才切 predictive 规格(LinearEasing 跟手);
-                // 先于 seekTo 写入,保证 transition 创建时捕获新规格。
-                seekMode = true
-                backSwipeEdge = event.swipeEdge
-                navTransitionState.seekTo(event.progress, to)
-            }
-            // 松手完成:以 EmphasizedDecel 惯性减速播完剩余行程,消除纯线性收尾的机械感
-            navTransitionState.animateTo(
-                targetState = to,
-                animationSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)
-            )
-            nav.pop()
-        } catch (e: kotlinx.coroutines.CancellationException) {
-            // 手势取消:以无过冲弹簧自然回弹到当前页(NonCancellable 保证回弹动画不被取消打断);
-            // 回弹全程保持 seekMode=true,防止中途重新激活共享容器转场引发闪现
-            withContext(NonCancellable) {
-                navTransitionState.animateTo(
-                    targetState = from,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Motion.SPRING_STIFFNESS
-                    )
-                )
-            }
-            throw e
-        } finally {
-            seekMode = false
-        }
-    }
-
-    // 按栈条目 ID 隔离保存页内状态(rememberSaveable / LazyListState / PagerState 等):
-    // AnimatedContent 换页会销毁离场组合,外包 SaveableStateHolder 后 push/pop 返回
-    // 与进程重建均能恢复原滚动位置与筛选/期次状态;弹出且转场结束后清理已出栈条目状态。
-    val saveableStateHolder = rememberSaveableStateHolder()
+    // 左右槽各自持有独立的 SaveableStateHolder，物理隔离互不干扰:
+    //  - leftStateHolder: 专供左侧常驻 AnimatedContent(单屏全量页面 + 双栏左栏前驱列表)
+    //  - rightStateHolder: 专供宽屏右侧详情槽(WebView / HN 评论，双栏与一键全屏复用同一槽位零重建)
+    // 彻底避免跨槽同帧切换(如 HN 评论从右栏退入左栏、或折叠屏跨越 840dp 开合)触发
+    // SaveableStateHolderImpl "Key X was used multiple times" 崩溃。
+    val leftStateHolder = rememberSaveableStateHolder()
+    val rightStateHolder = rememberSaveableStateHolder()
     val knownEntryIds = remember { mutableSetOf<Long>() }
-    LaunchedEffect(nav.entries, navTransition.currentState, navTransition.targetState) {
-        val alive = nav.entries.mapTo(mutableSetOf()) { it.id }
-        knownEntryIds.addAll(alive)
-        if (navTransition.currentState == navTransition.targetState) {
-            val stale = knownEntryIds.filter { it !in alive }
-            stale.forEach { id ->
-                saveableStateHolder.removeState(id)
-                knownEntryIds.remove(id)
-            }
-        }
-    }
 
     // 二级页共用环境 + 显示偏好控制:构造一次分组下传 PageView,
     // 取代原先 40+ 个散参数的层层穿线。
@@ -512,6 +474,18 @@ internal fun AiNewsHubApp(
         onSelectFontScale = onSelectFontScale,
         onSelectLanguage = onSelectLanguage
     )
+    // 宽屏双栏左栏专用:点新文章原地替换右侧详情页不叠栈;进其他二级页替换右栏退出双栏。
+    val openUrlInSplit: (String, String, String?) -> Unit = { url, title, source ->
+        if (nav.replaceTop(Page.Web(url, title, source), ignoreTransitionGuard = true)) {
+            scope.launch { browseHistoryRepo.record(url, title, source) }
+        }
+    }
+    val pushFromSplitLeft: (Page) -> Unit = { page ->
+        nav.replaceTop(page, ignoreTransitionGuard = true)
+    }
+    val pushNormal: (Page) -> Unit = { page ->
+        nav.push(page)
+    }
 
     AiNewsHubTheme(
         darkTheme = darkTheme,
@@ -529,57 +503,262 @@ internal fun AiNewsHubApp(
                     quickActionItem = FeedQuickActionItem(url = url, title = title, source = source)
                 }
             }
-            Box(modifier = Modifier.fillMaxSize()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxSize()
+                    // 横屏/平板统一避让左右挖孔(displayCutout)与侧边导航栏,外层 Surface 保持全屏延伸底色;
+                    // 仅消费 Horizontal,不干扰各页顶栏 statusBars 与底栏 navigationBars 的既有消费链。
+                    .windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Horizontal))
+            ) {
+                val isExpandedWidth = maxWidth >= SPLIT_PANE_MIN_WIDTH
+                val useWideDetailHost = isExpandedWidth && isDetailOnTop
+                val showSplitPane = useWideDetailHost && !splitDetailFullscreen
+                val activeDetailEntry = if (isDetailOnTop) topEntry else null
+                val leftScreen: Screen = if (nav.entries.size >= 2) {
+                    val prev = nav.entries[nav.entries.lastIndex - 1]
+                    Screen.Secondary(prev.page, prev.id)
+                } else {
+                    Screen.RootShell
+                }
+
+                // 同步单屏转场状态机:
+                // - 单屏模式:补间动画到目标 screen;
+                // - 宽屏详情宿主模式:后台把 navTransitionState 预先对齐到前驱页 leftScreen,
+                //   这样用户关闭右栏(nav.pop() 后 screen == leftScreen)退回单屏的第一帧即直接命中
+                //   leftScreen,常驻左槽原位展开回单屏且不闪一帧全屏 Web。
+                val desiredTransitionTarget = if (useWideDetailHost) leftScreen else screen
+                // 转场期拦截用户侧重复 push:仅单屏 AnimatedContent 补间期间或预测返回拖动中拦截;
+                // 宽屏详情宿主无整屏补间,放行右栏内部 push(如 HN 评论进原文 WebView、未配 AI 跳设置页)。
+                nav.isTransitioningProvider = {
+                    (!useWideDetailHost && (
+                        navTransitionState.currentState != desiredTransitionTarget ||
+                            navTransitionState.currentState != navTransitionState.targetState
+                        )) || seekMode
+                }
+                LaunchedEffect(desiredTransitionTarget, useWideDetailHost) {
+                    if (useWideDetailHost) {
+                        if (navTransitionState.currentState != desiredTransitionTarget ||
+                            navTransitionState.targetState != desiredTransitionTarget
+                        ) {
+                            navTransitionState.snapTo(desiredTransitionTarget)
+                        }
+                    } else if (navTransitionState.currentState != desiredTransitionTarget &&
+                        navTransitionState.targetState != desiredTransitionTarget
+                    ) {
+                        navTransitionState.animateTo(desiredTransitionTarget)
+                    }
+                }
+
+                // 仅在转场彻底落位到目标页后清理已出栈条目在左右两个 SaveableStateHolder 中的残留状态,
+                // 避免窄屏 pop 离场动画尚未播完时提前移除离场页状态。
+                LaunchedEffect(
+                    nav.entries,
+                    navTransition.currentState,
+                    navTransition.targetState,
+                    desiredTransitionTarget
+                ) {
+                    val alive = nav.entries.mapTo(mutableSetOf()) { it.id }
+                    knownEntryIds.addAll(alive)
+                    if (navTransition.currentState == navTransition.targetState &&
+                        navTransition.currentState == desiredTransitionTarget
+                    ) {
+                        val stale = knownEntryIds.filter { it !in alive }
+                        stale.forEach { id ->
+                            leftStateHolder.removeState(id)
+                            rightStateHolder.removeState(id)
+                            knownEntryIds.remove(id)
+                        }
+                    }
+                }
+
+                // 宽屏详情宿主模式下系统返回直接关闭右侧详情(若 WebView 内有历史或侧边面板,内层 BackHandler 优先处理)。
+                BackHandler(enabled = useWideDetailHost) {
+                    nav.pop()
+                }
+
+                // 单屏模式系统返回 + 预测返回手势(WebView 内层 BackHandler 后组合、优先级更高):
+                // 手势进度实时 seek 到返回目标页;松手完成则播完剩余动画后 pop;中途取消则回弹。
+                PredictiveBackHandler(enabled = !isRoot && !useWideDetailHost) { progress ->
+                    val from = screen
+                    val to: Screen = if (nav.entries.size > 1) {
+                        val prev = nav.entries[nav.entries.lastIndex - 1]
+                        Screen.Secondary(prev.page, prev.id)
+                    } else {
+                        Screen.RootShell
+                    }
+                    nav.isNavigatingBack = true
+                    try {
+                        progress.collect { event ->
+                            seekMode = true
+                            backSwipeEdge = event.swipeEdge
+                            navTransitionState.seekTo(event.progress, to)
+                        }
+                        navTransitionState.animateTo(
+                            targetState = to,
+                            animationSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel)
+                        )
+                        nav.pop()
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        withContext(NonCancellable) {
+                            navTransitionState.animateTo(
+                                targetState = from,
+                                animationSpec = spring(
+                                    dampingRatio = Spring.DampingRatioNoBouncy,
+                                    stiffness = Motion.SPRING_STIFFNESS
+                                )
+                            )
+                        }
+                        throw e
+                    } finally {
+                        seekMode = false
+                    }
+                }
+
                 SharedTransitionLayout(modifier = Modifier.fillMaxSize()) {
                     CompositionLocalProvider(
                         // 预测返回拖动与取消回弹期间关闭共享容器,让整页(含搜索栏)1:1 跟手剥离,
                         // 避免搜索框脱离缩小的页面浮空乱飞。
-                        LocalSharedTransitionScope provides if (seekMode) null else this,
+                        LocalSharedTransitionScope provides if (seekMode || useWideDetailHost) null else this,
                         LocalFeedQuickAction provides onFeedQuickAction
                     ) {
-                        navTransition.AnimatedContent(
-                            transitionSpec = {
-                                // 转场策略由页面自身声明的 navStyle + 导航方向驱动,集中配置于
-                                // pageTransition()/predictivePopTransition()/searchContainerTransition()。
-                                // 预测返回手势期间(seekMode)切换为跟手的 predictive 规格;
-                                // 根页 ↔ 本地搜索直连转场改用容器伴随淡化,避免整页 PUSH 横推与共享搜索框打架。
-                                when {
-                                    seekMode -> predictivePopTransition(
-                                        enter = targetState.navStyle,
-                                        exit = initialState.navStyle,
-                                        swipeEdge = backSwipeEdge
-                                    )
-                                    isRootSearchTransition(initialState, targetState) ->
-                                        searchContainerTransition(back = nav.isNavigatingBack)
-                                    else -> pageTransition(
-                                        enter = targetState.navStyle,
-                                        exit = initialState.navStyle,
-                                        back = nav.isNavigatingBack
-                                    )
+                        val leftPaneWidth = (maxWidth * 0.40f)
+                            .coerceIn(SPLIT_LEFT_PANE_MIN_WIDTH, SPLIT_LEFT_PANE_MAX_WIDTH)
+                        val showLeftSlot = !useWideDetailHost || showSplitPane
+
+                        // 单一常驻 Row 宿主(不再在双栏/单屏间销毁重建整棵 AnimatedContent):
+                        // - 左侧主槽:单屏时占满 weight(1f),双栏时收缩为 leftPaneWidth(340–460dp),
+                        //   仅宽屏一键全屏时隐去;内部始终走 leftStateHolder,列表原位无感缩放。
+                        // - 右侧详情槽:仅宽屏且栈顶为详情页(WebView / HN 评论)时出现,走独立 rightStateHolder,
+                        //   切换「全屏阅读 / 恢复分栏」时右槽原位不动、WebView 零重建。
+                        Row(modifier = Modifier.fillMaxSize()) {
+                            if (showLeftSlot) {
+                                Box(
+                                    modifier = if (showSplitPane) {
+                                        Modifier
+                                            .width(leftPaneWidth)
+                                            .fillMaxHeight()
+                                    } else {
+                                        Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    }
+                                ) {
+                                    navTransition.AnimatedContent(
+                                        transitionSpec = {
+                                            // 转场策略由页面自身声明的 navStyle + 导航方向驱动,集中配置于
+                                            // pageTransition()/predictivePopTransition()/searchContainerTransition()。
+                                            // 预测返回手势期间(seekMode)切换为跟手的 predictive 规格;
+                                            // 根页 ↔ 本地搜索直连转场改用容器伴随淡化,避免整页 PUSH 横推与共享搜索框打架。
+                                            when {
+                                                seekMode -> predictivePopTransition(
+                                                    enter = targetState.navStyle,
+                                                    exit = initialState.navStyle,
+                                                    swipeEdge = backSwipeEdge
+                                                )
+                                                isRootSearchTransition(initialState, targetState) ->
+                                                    searchContainerTransition(back = nav.isNavigatingBack)
+                                                else -> pageTransition(
+                                                    enter = targetState.navStyle,
+                                                    exit = initialState.navStyle,
+                                                    back = nav.isNavigatingBack
+                                                )
+                                            }
+                                        },
+                                        contentAlignment = Alignment.TopCenter,
+                                        modifier = Modifier.fillMaxSize()
+                                    ) { s ->
+                                        CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
+                                            leftStateHolder.SaveableStateProvider(s.stateKey) {
+                                                // 单屏宽视口下对非全宽页面居中限宽 760dp;双栏左栏本身已限 340–460dp 直接铺满
+                                                Box(
+                                                    modifier = Modifier.fillMaxSize(),
+                                                    contentAlignment = Alignment.TopCenter
+                                                ) {
+                                                    Box(
+                                                        modifier = if (s.usesFullWidth || showSplitPane) {
+                                                            Modifier.fillMaxSize()
+                                                        } else {
+                                                            Modifier
+                                                                .widthIn(max = READABLE_CONTENT_MAX_WIDTH)
+                                                                .fillMaxSize()
+                                                        }
+                                                    ) {
+                                                        val leftOpenUrl = if (showSplitPane) openUrlInSplit else openUrl
+                                                        val leftPush = if (showSplitPane) pushFromSplitLeft else pushNormal
+                                                        when (s) {
+                                                            // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
+                                                            is Screen.RootShell -> TodayRoot(
+                                                                nav = nav,
+                                                                readLaterRepo = readLaterRepo,
+                                                                onOpenUrl = leftOpenUrl,
+                                                                onPush = leftPush
+                                                            )
+                                                            is Screen.Secondary -> PageView(
+                                                                page = s.page,
+                                                                nav = nav,
+                                                                onOpenUrl = leftOpenUrl,
+                                                                onTitleResolved = onTitleResolved,
+                                                                env = pageEnv,
+                                                                display = displayControls,
+                                                                darkTheme = darkTheme,
+                                                                enterSettled = showSplitPane ||
+                                                                    transition.currentState == EnterExitState.Visible,
+                                                                onBackOverride = if (showSplitPane) {
+                                                                    { nav.popSplitList() }
+                                                                } else null,
+                                                                onPush = leftPush
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
-                            },
-                            contentAlignment = Alignment.TopCenter,
-                            modifier = Modifier.fillMaxSize()
-                        ) { s ->
-                            CompositionLocalProvider(LocalAnimatedVisibilityScope provides this) {
-                                saveableStateHolder.SaveableStateProvider(s.stateKey) {
-                                    when (s) {
-                                        // 根容器 = 唯一根页「今天」;二级页结构上不含常驻导航件
-                                        is Screen.RootShell -> TodayRoot(
-                                            nav = nav,
-                                            readLaterRepo = readLaterRepo,
-                                            onOpenUrl = openUrl
-                                        )
-                                        is Screen.Secondary -> PageView(
-                                            page = s.page,
-                                            nav = nav,
-                                            onOpenUrl = openUrl,
-                                            onTitleResolved = onTitleResolved,
-                                            env = pageEnv,
-                                            display = displayControls,
-                                            darkTheme = darkTheme,
-                                            enterSettled = transition.currentState == EnterExitState.Visible
-                                        )
+                            }
+
+                            if (showSplitPane) {
+                                VerticalDivider(
+                                    thickness = 0.5.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant
+                                )
+                            }
+
+                            if (useWideDetailHost && activeDetailEntry != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.TopCenter
+                                ) {
+                                    Box(
+                                        modifier = if (activeDetailEntry.page.usesFullWidth || showSplitPane) {
+                                            Modifier.fillMaxSize()
+                                        } else {
+                                            Modifier
+                                                .widthIn(max = READABLE_CONTENT_MAX_WIDTH)
+                                                .fillMaxSize()
+                                        }
+                                    ) {
+                                        key(activeDetailEntry.id) {
+                                            rightStateHolder.SaveableStateProvider(activeDetailEntry.id) {
+                                                PageView(
+                                                    page = activeDetailEntry.page,
+                                                    nav = nav,
+                                                    onOpenUrl = openUrl,
+                                                    onTitleResolved = onTitleResolved,
+                                                    env = pageEnv,
+                                                    display = displayControls,
+                                                    darkTheme = darkTheme,
+                                                    enterSettled = true,
+                                                    isSplitPane = showSplitPane,
+                                                    isSplitFullscreen = splitDetailFullscreen,
+                                                    onToggleSplitFullscreen = {
+                                                        splitDetailFullscreen = !splitDetailFullscreen
+                                                    }
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }

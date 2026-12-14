@@ -158,4 +158,9 @@
     <string name="excerpt_action_open_original">打开原文</string>
     <string name="excerpt_action_delete">删除摘录</string>
     <string name="excerpt_action_locate">定位原文</string>
+
+    <!-- ===== 宽屏双栏与右侧 AI 面板 ===== -->
+    <string name="webview_split_expand">全屏阅读</string>
+    <string name="webview_split_collapse">恢复分栏</string>
+    <string name="webview_side_panel_close">关闭面板</string>
 </resources>

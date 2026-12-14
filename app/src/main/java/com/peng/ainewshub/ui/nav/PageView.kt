@@ -93,13 +93,18 @@ internal fun PageView(
     env: PageEnv,
     display: DisplayControls,
     darkTheme: Boolean,
-    enterSettled: Boolean = true
+    enterSettled: Boolean = true,
+    onBackOverride: (() -> Unit)? = null,
+    onPush: (Page) -> Unit = { nav.push(it) },
+    isSplitPane: Boolean = false,
+    isSplitFullscreen: Boolean = false,
+    onToggleSplitFullscreen: (() -> Unit)? = null
 ) {
-    val onBack = { nav.pop() }
+    val onBack = onBackOverride ?: { nav.pop() }
     // 已读记录用:点进详情/评论页即视为「看过」(详见各记录点注释)
     val readScope = rememberCoroutineScope()
-    val onOpenSettings: () -> Unit = { nav.push(Page.Settings) }
-    val onOpenAiService: () -> Unit = { nav.push(Page.AiService) }
+    val onOpenSettings: () -> Unit = { onPush(Page.Settings) }
+    val onOpenAiService: () -> Unit = { onPush(Page.AiService) }
     // 浏览历史来源标签:下方非 Composable 回调(onOpenUrl lambda)里捕获,提前取词
     val aboutLabel = stringResource(R.string.history_source_about)
     // 各源标签:统一走 source_title_* 取词,避免浏览历史里硬编码散落
@@ -130,7 +135,10 @@ internal fun PageView(
             onBack = onBack,
             onOpenSettings = onOpenAiService,
             onTitleResolved = onTitleResolved,
-            deferWebViewMount = !enterSettled
+            deferWebViewMount = !enterSettled,
+            isSplitPane = isSplitPane,
+            isSplitFullscreen = isSplitFullscreen,
+            onToggleSplitFullscreen = onToggleSplitFullscreen
         )
         is Page.LocalSearch -> LocalSearchScreen(
             // 带词进入(热词/词云入口):首帧自动查询;今天页搜索入口为空串(转场落位后自动聚焦键盘)
@@ -139,7 +147,7 @@ internal fun PageView(
             // 结果直达 WebView;source 标签传条目自身来源(见 LocalSearchScreen)
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             // 热词栏行尾「完整榜单 ›」→ 热词页
-            onOpenTrends = { nav.push(Page.Hotwords) },
+            onOpenTrends = { onPush(Page.Hotwords) },
             listState = rememberLazyListState(),
             enterSettled = enterSettled
         )
@@ -162,9 +170,9 @@ internal fun PageView(
         Page.About -> AboutScreen(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, aboutLabel) },
-            onOpenChangelog = { nav.push(Page.Changelog) },
-            onOpenSources = { nav.push(Page.AboutSources) },
-            onOpenOss = { nav.push(Page.AboutOss) }
+            onOpenChangelog = { onPush(Page.Changelog) },
+            onOpenSources = { onPush(Page.AboutSources) },
+            onOpenOss = { onPush(Page.AboutOss) }
         )
         // 关于 · 数据来源:8 源品牌色列表,点击行经内置 WebView 访问各源官网
         Page.AboutSources -> AboutSourcesScreen(
@@ -189,7 +197,7 @@ internal fun PageView(
                 // 进评论页即视为已读:HN 行点击不开 WebView,记录 discussion 页 URL
                 // 驱动列表弱化(条目也会出现在浏览历史,点开即 HN 讨论页,语义自洽)
                 readScope.launch { env.browseHistoryRepo.record(story.discussionUrl, story.title, hackerNewsLabel) }
-                nav.push(Page.HackerNewsComments(story))
+                onPush(Page.HackerNewsComments(story))
             },
             onOpenSettings = onOpenAiService,
             listState = rememberLazyListState()
@@ -199,7 +207,10 @@ internal fun PageView(
             onBack = onBack,
             onOpenUrl = { url, title -> onOpenUrl(url, title, hackerNewsLabel) },
             onOpenSettings = onOpenAiService,
-            listState = rememberLazyListState()
+            listState = rememberLazyListState(),
+            isSplitPane = isSplitPane,
+            isSplitFullscreen = isSplitFullscreen,
+            onToggleSplitFullscreen = onToggleSplitFullscreen
         )
         Page.GitHubTrending -> GitHubTrendingScreen(
             onBack = onBack,
@@ -248,18 +259,18 @@ internal fun PageView(
                 .collectAsStateWithLifecycle(initialValue = 0).value
             MoreScreen(
                 onBack = onBack,
-                onOpenSources = { nav.push(Page.Sources) },
-                onOpenHotwords = { nav.push(Page.Hotwords) },
-                onOpenWeekly = { nav.push(Page.Weekly) },
-                onOpenHistoryHub = { nav.push(Page.HistoryHub) },
-                onOpenReadLater = { nav.push(Page.ReadLater) },
-                onOpenFavorites = { nav.push(Page.Favorites) },
-                onOpenExcerpts = { nav.push(Page.Excerpts) },
-                onOpenAiSummaries = { nav.push(Page.AiSummaries) },
-                onOpenBrowseHistory = { nav.push(Page.BrowseHistory) },
+                onOpenSources = { onPush(Page.Sources) },
+                onOpenHotwords = { onPush(Page.Hotwords) },
+                onOpenWeekly = { onPush(Page.Weekly) },
+                onOpenHistoryHub = { onPush(Page.HistoryHub) },
+                onOpenReadLater = { onPush(Page.ReadLater) },
+                onOpenFavorites = { onPush(Page.Favorites) },
+                onOpenExcerpts = { onPush(Page.Excerpts) },
+                onOpenAiSummaries = { onPush(Page.AiSummaries) },
+                onOpenBrowseHistory = { onPush(Page.BrowseHistory) },
                 onOpenSettings = onOpenSettings,
-                onOpenAiService = { nav.push(Page.AiService) },
-                onOpenAbout = { nav.push(Page.About) },
+                onOpenAiService = { onPush(Page.AiService) },
+                onOpenAbout = { onPush(Page.About) },
                 readLaterCount = readLaterCount,
                 listState = rememberLazyListState()
             )
@@ -270,14 +281,14 @@ internal fun PageView(
             onBack = onBack,
             onOpen = { key ->
                 when (key) {
-                    SourceKeys.HACKERNEWS -> nav.push(Page.HackerNews)
-                    SourceKeys.GITHUB_TRENDING -> nav.push(Page.GitHubTrending)
-                    SourceKeys.OPENAI_ANTHROPIC_NEWS -> nav.push(Page.OpenAiAnthropicNews)
-                    SourceKeys.HUGGINGFACE_PAPERS -> nav.push(Page.HuggingFacePapers)
-                    SourceKeys.PRODUCTHUNT -> nav.push(Page.ProductHunt)
-                    SourceKeys.RUNDOWN_AI -> nav.push(Page.RundownAi)
-                    SourceKeys.AIHOT_FEATURED -> nav.push(Page.FeaturedHub)
-                    SourceKeys.STORMZHANG_AI -> nav.push(Page.StormzhangAiNews)
+                    SourceKeys.HACKERNEWS -> onPush(Page.HackerNews)
+                    SourceKeys.GITHUB_TRENDING -> onPush(Page.GitHubTrending)
+                    SourceKeys.OPENAI_ANTHROPIC_NEWS -> onPush(Page.OpenAiAnthropicNews)
+                    SourceKeys.HUGGINGFACE_PAPERS -> onPush(Page.HuggingFacePapers)
+                    SourceKeys.PRODUCTHUNT -> onPush(Page.ProductHunt)
+                    SourceKeys.RUNDOWN_AI -> onPush(Page.RundownAi)
+                    SourceKeys.AIHOT_FEATURED -> onPush(Page.FeaturedHub)
+                    SourceKeys.STORMZHANG_AI -> onPush(Page.StormzhangAiNews)
                     else -> Unit
                 }
             }
@@ -337,16 +348,16 @@ internal fun PageView(
         // 无列表滚动状态(不上提 listState);词条点击带词进本地搜索(查全部命中)。
         Page.TrendsCloud -> TrendsCloudScreen(
             onBack = onBack,
-            onOpenLocalSearch = { nav.push(Page.LocalSearch(it)) }
+            onOpenLocalSearch = { onPush(Page.LocalSearch(it)) }
         )
         // 热词榜:近 N 天热词二级页(原「热词」根 tab 下段拆出)。复用趋势内容
         // 渲染与展开区动作;搜索页「完整榜单」/ tab 深链进入。
         Page.Hotwords -> HotwordsScreen(
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            onOpenCloud = { nav.push(Page.TrendsCloud) },
-            onOpenLocalSearch = { nav.push(Page.LocalSearch(it)) },
-            onOpenTrendsDate = { nav.push(Page.TrendsDate(it)) },
+            onOpenCloud = { onPush(Page.TrendsCloud) },
+            onOpenLocalSearch = { onPush(Page.LocalSearch(it)) },
+            onOpenTrendsDate = { onPush(Page.TrendsDate(it)) },
             listState = rememberLazyListState()
         )
         // AI 周刊:杂志式周度读物二级页(期次条切换往期);今天页入口行进入,

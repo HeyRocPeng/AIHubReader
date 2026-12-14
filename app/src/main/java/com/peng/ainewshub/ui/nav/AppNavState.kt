@@ -104,6 +104,37 @@ internal class AppNavState(
         entries = listOf(NavEntry(nextId++, page))
         return true
     }
+
+    /**
+     * 替换栈顶条目（宽屏 List-Detail 双栏专用）：
+     * 栈顶已是 [Page.Web] 时，在左侧列表点击新文章或进入其他二级页，用新页面原地替换栈顶
+     * 而非叠加多个 WebView 栈帧；栈空时退化为普通入栈。栈顶同页时去重返回 false。
+     */
+    fun replaceTop(page: Page, ignoreTransitionGuard: Boolean = false): Boolean {
+        if (!ignoreTransitionGuard && isTransitioningProvider()) return false
+        if (entries.lastOrNull()?.page == page) return false
+        isNavigatingBack = false
+        entries = if (entries.isEmpty()) {
+            listOf(NavEntry(nextId++, page))
+        } else {
+            entries.dropLast(1) + NavEntry(nextId++, page)
+        }
+        return true
+    }
+
+    /**
+     * 宽屏双栏下左侧二级页触发返回：栈为 `[..., LeftPage, SplitDetail]` 时同步关闭右侧详情
+     * 并弹出当前左侧二级页；不满足双栏形态时退化为普通 [pop]。
+     */
+    fun popSplitList() {
+        if (entries.isEmpty()) return
+        isNavigatingBack = true
+        entries = if (entries.size >= 2 && entries.last().page.isSplitDetail) {
+            entries.dropLast(2)
+        } else {
+            entries.dropLast(1)
+        }
+    }
 }
 
 /**
@@ -129,7 +160,13 @@ private fun appNavStateSaver(webFallbackTitle: String) = Saver<AppNavState, Bund
     restore = { bundle ->
         val pages = pagesFromBundle(bundle, webFallbackTitle)
         val savedIds = bundle.getLongArray(SAVER_KEY_ENTRY_IDS)
-        val entries = if (savedIds != null && savedIds.size == pages.size) {
+        // 确保恢复后的每个二级页 entry.id 均 >= 1L 且严格互异(0L 为根页 RootShell 保留键)
+        val entries = if (
+            savedIds != null &&
+            savedIds.size == pages.size &&
+            savedIds.all { it >= 1L } &&
+            savedIds.distinct().size == savedIds.size
+        ) {
             pages.mapIndexed { idx, page -> NavEntry(savedIds[idx], page) }
         } else {
             pages.mapIndexed { idx, page -> NavEntry(idx + 1L, page) }

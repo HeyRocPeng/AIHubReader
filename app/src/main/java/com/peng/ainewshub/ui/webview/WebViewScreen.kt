@@ -18,30 +18,42 @@ import android.webkit.WebViewClient
 import androidx.activity.compose.PredictiveBackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.animation.expandHorizontally
+import androidx.compose.animation.shrinkHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.outlined.AutoStories
+import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.FormatQuote
 import androidx.compose.material.icons.outlined.MoreHoriz
 import androidx.compose.material.icons.outlined.OpenInBrowser
+import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.outlined.Refresh
 import androidx.compose.material.icons.outlined.Schedule
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -93,6 +105,8 @@ import org.json.JSONTokener
 import kotlin.coroutines.resume
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
@@ -166,6 +180,12 @@ import kotlinx.coroutines.flow.flowOf
  * 划词菜单(WebViewConfig.kt)、工具栏与原位翻译条(WebBars.kt)、分享面板与杂志卡片
  * (ShareSheet.kt / ShareCardRenderer.kt / ShareFormats.kt / QrCodeEncoder.kt)。
  */
+/** WebView 容器宽度达到此阈值时，AI 总结与划词解释以右侧停靠面板(Side Sheet)呈现，不遮挡原文。 */
+private val WEB_SIDE_PANEL_MIN_WIDTH = 720.dp
+
+/** 右侧 AI 停靠面板宽度。 */
+private val WEB_SIDE_PANEL_WIDTH = 360.dp
+
 @SuppressLint("SetJavaScriptEnabled")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -195,7 +215,13 @@ fun WebViewScreen(
      * 推入转场动画进行中时为 true:延后挂载 AndroidView(WebView),避免构造、配置与
      * loadUrl 抢占 350ms 入场动画主线程。转场落位后锁存挂载,退出/预测返回时不卸载。
      */
-    deferWebViewMount: Boolean = false
+    deferWebViewMount: Boolean = false,
+    /** 是否处于宽屏 List-Detail 双栏右侧:顶栏左侧显示关闭图标而非返回箭头。 */
+    isSplitPane: Boolean = false,
+    /** 宽屏下是否处于一键全屏精读状态(影响顶栏全屏/恢复分栏图标)。 */
+    isSplitFullscreen: Boolean = false,
+    /** 宽屏下切换「全屏精读 / 恢复分栏」回调;窄屏传 null 不显示该按钮。 */
+    onToggleSplitFullscreen: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -969,13 +995,34 @@ fun WebViewScreen(
     readLaterInQueueRef.url = readLaterEntity?.url.orEmpty()
     val haptics = rememberHaptics()
     val hasInlineTranslation = translateResults?.any { it != null } == true
+    val activeSummaryState = summaryState
+    val activeExplainTarget = explainTarget
+    val activeExplainState = explainState
+    val hasSummaryPanel = showSummarySheet && activeSummaryState != null
+    val hasExplainPanel = activeExplainTarget != null && activeExplainState != null
 
-    Box(
+    BoxWithConstraints(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.surface)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        val useSideSheet = maxWidth >= WEB_SIDE_PANEL_MIN_WIDTH
+        val showSidePanel = useSideSheet && (hasExplainPanel || hasSummaryPanel) && fullscreenView == null
+
+        // 宽屏右侧 AI 面板打开时,系统返回优先关闭面板(划词解释优先于 AI 总结)
+        androidx.activity.compose.BackHandler(enabled = showSidePanel) {
+            if (hasExplainPanel) {
+                explainJobRef.job?.cancel()
+                explainTarget = null
+                explainState = null
+            } else {
+                showSummarySheet = false
+            }
+        }
+
+        Row(modifier = Modifier.fillMaxSize()) {
+            Box(modifier = Modifier.weight(1f).fillMaxHeight()) {
+                Column(modifier = Modifier.fillMaxSize()) {
             // 顶栏固定占位(视频全屏时隐藏):避免遮挡网页顶部导航栏与标题,且 WebView 尺寸恒定不引发滚动抖动;
             // zIndex(1f) 确保顶栏在绘制阶段晚于下方 AndroidView(WebView),防止 WebView 首次 attach 硬件层盖住顶栏。
             if (fullscreenView == null) {
@@ -989,7 +1036,17 @@ fun WebViewScreen(
                     subtitle = pageHost.ifBlank { null },
                     titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
                     applyTopInset = true,
-                    navigationIcon = { TopBarBackButton(onClick = onBack) },
+                    navigationIcon = {
+                        if (isSplitPane) {
+                            TopBarIconButton(
+                                onClick = onBack,
+                                icon = Icons.Rounded.Close,
+                                contentDescription = stringResource(R.string.webview_side_panel_close)
+                            )
+                        } else {
+                            TopBarBackButton(onClick = onBack)
+                        }
+                    },
                     actions = {
                         if (aiConfig.summaryEnabled) {
                             TopBarActionPill(
@@ -1001,6 +1058,23 @@ fun WebViewScreen(
                                     TopBarActionStyle.Primary
                                 },
                                 modifier = Modifier.padding(end = 2.dp)
+                            )
+                        }
+                        if (onToggleSplitFullscreen != null) {
+                            TopBarIconButton(
+                                onClick = onToggleSplitFullscreen,
+                                icon = if (isSplitFullscreen) {
+                                    Icons.Outlined.CloseFullscreen
+                                } else {
+                                    Icons.Outlined.OpenInFull
+                                },
+                                contentDescription = stringResource(
+                                    if (isSplitFullscreen) {
+                                        R.string.webview_split_collapse
+                                    } else {
+                                        R.string.webview_split_expand
+                                    }
+                                )
                             )
                         }
                         Box {
@@ -1607,7 +1681,7 @@ fun WebViewScreen(
             }
         }
         if (fullscreenView == null) {
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = resumeProgress != null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1660,7 +1734,7 @@ fun WebViewScreen(
             val showInlineBar = readerActive &&
                 (translating || (hasInlineTranslation && chromeBarsVisible)) &&
                 resumeProgress == null
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = showInlineBar,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -1693,7 +1767,7 @@ fun WebViewScreen(
         // 底部工具栏:悬浮在 WebView 之上(网页布局高度固定,栏隐现不触发网页重排)。
         // 精简为 5 项高频操作:后退 / 阅读模式 / 翻译三态 / 收藏 / 分享。
         if (fullscreenView == null) {
-            AnimatedVisibility(
+            androidx.compose.animation.AnimatedVisibility(
                 visible = chromeBarsVisible,
                 modifier = Modifier.align(Alignment.BottomCenter),
                 enter = slideInVertically(initialOffsetY = { it }),
@@ -1760,25 +1834,194 @@ fun WebViewScreen(
                 )
             }
         }
+            }
 
-        // 图片灯箱全屏覆盖层:点击正文大图呼出,支持双指缩放、左右切图、保存与分享
+            // 宽屏右侧 AI 停靠面板(Side Sheet):原文与 AI 总结/划词解释左右对照阅读，不遮挡左侧正文
+            AnimatedVisibility(
+                visible = showSidePanel,
+                enter = expandHorizontally(expandFrom = Alignment.End) + fadeIn(tween(Motion.SHORT)),
+                exit = shrinkHorizontally(shrinkTowards = Alignment.End) + fadeOut(tween(Motion.SHORT))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .width(WEB_SIDE_PANEL_WIDTH)
+                        .fillMaxHeight()
+                ) {
+                    VerticalDivider(
+                        thickness = 0.5.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant
+                    )
+                    when {
+                        activeExplainTarget != null && activeExplainState != null -> {
+                            AiExplainSidePanel(
+                                selectedText = activeExplainTarget.first,
+                                state = activeExplainState,
+                                onDismiss = {
+                                    explainJobRef.job?.cancel()
+                                    explainTarget = null
+                                    explainState = null
+                                },
+                                onRetry = { startAiExplain(activeExplainTarget.first, activeExplainTarget.second) },
+                                onCopy = { text ->
+                                    copyToClipboard(context, text)
+                                    toast(context.getString(R.string.webview_explain_copied))
+                                },
+                                onCancel = {
+                                    explainJobRef.job?.cancel()
+                                    explainTarget = null
+                                    explainState = null
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .statusBarsPadding()
+                            )
+                        }
+                        showSummarySheet && activeSummaryState != null -> {
+                            AiSummarySidePanel(
+                                title = pageTitle,
+                                host = pageHost,
+                                state = activeSummaryState,
+                                onDismiss = { showSummarySheet = false },
+                                onRegenerate = { openSummary(forceRefresh = true) },
+                                onCopy = { summary ->
+                                    val text = formatSummaryForCopy(
+                                        title = pageTitle,
+                                        url = currentUrl,
+                                        summary = summary,
+                                        isEnglish = summaryLang == "en"
+                                    )
+                                    if (text.isNotEmpty()) {
+                                        copyText(text)
+                                    }
+                                },
+                                onShareCard = { summary ->
+                                    showSummarySheet = false
+                                    shareQuote = null
+                                    shareExcerpt = null
+                                    shareSiteName = null
+                                    shareSummary = summary
+                                    showShareSheet = true
+                                    if (source.isNullOrBlank() || isExternalLinkSource(source)) {
+                                        webViewRef.web?.let { web ->
+                                            scope.launch {
+                                                shareSiteName = extractPageShareMeta(web).siteName
+                                            }
+                                        }
+                                    }
+                                },
+                                onCancelLoading = {
+                                    summaryJobRef.job?.cancel()
+                                    summaryState = null
+                                    showSummarySheet = false
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .statusBarsPadding()
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // 图片灯箱全屏覆盖层:经全屏 Dialog 承载，确保双栏模式下也铺满整块屏幕
         lightboxState?.let { state ->
-            ImageLightboxOverlay(
-                state = state,
-                refererUrl = currentUrl,
-                onSaveImage = { imgUrl -> savePressedImage(imgUrl) },
-                onShareImage = { imgUrl -> shareText(context, pageTitle, imgUrl) },
-                onDismiss = { lightboxState = null }
+            Dialog(
+                onDismissRequest = { lightboxState = null },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                ImageLightboxOverlay(
+                    state = state,
+                    refererUrl = currentUrl,
+                    onSaveImage = { imgUrl -> savePressedImage(imgUrl) },
+                    onShareImage = { imgUrl -> shareText(context, pageTitle, imgUrl) },
+                    onDismiss = { lightboxState = null }
+                )
+            }
+        }
+
+        // HTML5 视频全屏覆盖层:经全屏 Dialog 承载，双栏模式下同样铺满整屏，黑底与主题无关
+        fullscreenView?.let { fv ->
+            Dialog(
+                onDismissRequest = { webViewRef.web?.webChromeClient?.onHideCustomView() },
+                properties = DialogProperties(
+                    usePlatformDefaultWidth = false,
+                    decorFitsSystemWindows = false
+                )
+            ) {
+                AndroidView(
+                    factory = { fv },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black)
+                )
+            }
+        }
+
+        // 窄屏/分栏窄右栏(< 720dp)降级为底部弹层;宽屏(>= 720dp)由上方右侧停靠面板承载
+        if (!useSideSheet && showSummarySheet && activeSummaryState != null) {
+            AiSummarySheet(
+                title = pageTitle,
+                host = pageHost,
+                state = activeSummaryState,
+                onDismiss = { showSummarySheet = false },
+                onRegenerate = { openSummary(forceRefresh = true) },
+                onCopy = { summary ->
+                    val text = formatSummaryForCopy(
+                        title = pageTitle,
+                        url = currentUrl,
+                        summary = summary,
+                        isEnglish = summaryLang == "en"
+                    )
+                    if (text.isNotEmpty()) {
+                        copyText(text)
+                    }
+                },
+                onShareCard = { summary ->
+                    showSummarySheet = false
+                    shareQuote = null
+                    shareExcerpt = null
+                    shareSiteName = null
+                    shareSummary = summary
+                    showShareSheet = true
+                    if (source.isNullOrBlank() || isExternalLinkSource(source)) {
+                        webViewRef.web?.let { web ->
+                            scope.launch {
+                                shareSiteName = extractPageShareMeta(web).siteName
+                            }
+                        }
+                    }
+                },
+                onCancelLoading = {
+                    summaryJobRef.job?.cancel()
+                    summaryState = null
+                    showSummarySheet = false
+                }
             )
         }
 
-        // HTML5 视频全屏覆盖层:盖住顶栏与 WebView,黑底(视频功能色,与主题无关)
-        fullscreenView?.let { fv ->
-            AndroidView(
-                factory = { fv },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color.Black)
+        if (!useSideSheet && activeExplainTarget != null && activeExplainState != null) {
+            AiExplainSheet(
+                selectedText = activeExplainTarget.first,
+                state = activeExplainState,
+                onDismiss = {
+                    explainJobRef.job?.cancel()
+                    explainTarget = null
+                    explainState = null
+                },
+                onRetry = { startAiExplain(activeExplainTarget.first, activeExplainTarget.second) },
+                onCopy = { text ->
+                    copyToClipboard(context, text)
+                    toast(context.getString(R.string.webview_explain_copied))
+                },
+                onCancel = {
+                    explainJobRef.job?.cancel()
+                    explainTarget = null
+                    explainState = null
+                }
             )
         }
     }
@@ -1812,74 +2055,6 @@ fun WebViewScreen(
             },
             quote = shareQuote,
             summary = shareSummary
-        )
-    }
-
-    // AI 网页总结底部弹层
-    val activeSummaryState = summaryState
-    if (showSummarySheet && activeSummaryState != null) {
-        AiSummarySheet(
-            title = pageTitle,
-            host = pageHost,
-            state = activeSummaryState,
-            onDismiss = { showSummarySheet = false },
-            onRegenerate = { openSummary(forceRefresh = true) },
-            onCopy = { summary ->
-                val text = formatSummaryForCopy(
-                    title = pageTitle,
-                    url = currentUrl,
-                    summary = summary,
-                    isEnglish = summaryLang == "en"
-                )
-                if (text.isNotEmpty()) {
-                    copyText(text)
-                }
-            },
-            onShareCard = { summary ->
-                showSummarySheet = false
-                shareQuote = null
-                shareExcerpt = null
-                shareSiteName = null
-                shareSummary = summary
-                showShareSheet = true
-                if (source.isNullOrBlank() || isExternalLinkSource(source)) {
-                    webViewRef.web?.let { web ->
-                        scope.launch {
-                            shareSiteName = extractPageShareMeta(web).siteName
-                        }
-                    }
-                }
-            },
-            onCancelLoading = {
-                summaryJobRef.job?.cancel()
-                summaryState = null
-                showSummarySheet = false
-            }
-        )
-    }
-
-    // 划词 AI 解释底部弹层
-    val activeExplainTarget = explainTarget
-    val activeExplainState = explainState
-    if (activeExplainTarget != null && activeExplainState != null) {
-        AiExplainSheet(
-            selectedText = activeExplainTarget.first,
-            state = activeExplainState,
-            onDismiss = {
-                explainJobRef.job?.cancel()
-                explainTarget = null
-                explainState = null
-            },
-            onRetry = { startAiExplain(activeExplainTarget.first, activeExplainTarget.second) },
-            onCopy = { text ->
-                copyToClipboard(context, text)
-                toast(context.getString(R.string.webview_explain_copied))
-            },
-            onCancel = {
-                explainJobRef.job?.cancel()
-                explainTarget = null
-                explainState = null
-            }
         )
     }
 
@@ -2215,6 +2390,8 @@ private fun WebLongPressSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .navigationBarsPadding()
                 .padding(horizontal = 24.dp)
                 .padding(bottom = 20.dp)
         ) {

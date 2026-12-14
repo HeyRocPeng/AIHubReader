@@ -15,7 +15,8 @@ import com.peng.ainewshub.ui.overview.TodayScreen
 internal fun TodayRoot(
     nav: AppNavState,
     readLaterRepo: ReadLaterRepository,
-    onOpenUrl: (String, String, String?) -> Unit
+    onOpenUrl: (String, String, String?) -> Unit,
+    onPush: (Page) -> Unit = { nav.push(it) }
 ) {
     val todayListState = rememberLazyListState()
     val readLaterCount = readLaterRepo.observeCount()
@@ -23,18 +24,18 @@ internal fun TodayRoot(
     TodayScreen(
         onOpenUrl = onOpenUrl,
         // 报头右图标「搜索」→ 本地搜索独立页(查设备内索引,覆盖本 App 浏览过的 8 源数据)
-        onOpenSearch = { nav.push(Page.LocalSearch()) },
+        onOpenSearch = { onPush(Page.LocalSearch()) },
         // 报头右图标「稍后读」→ 稍后读二级页
-        onOpenReadLater = { nav.push(Page.ReadLater) },
+        onOpenReadLater = { onPush(Page.ReadLater) },
         readLaterCount = readLaterCount,
         // 报头右图标「更多」→ 更多二级页
-        onOpenMore = { nav.push(Page.More) },
+        onOpenMore = { onPush(Page.More) },
         // 周刊卡片 → 周刊二级页(杂志式周度读物,期次条切换往期)
-        onOpenWeekly = { nav.push(Page.Weekly) },
+        onOpenWeekly = { onPush(Page.Weekly) },
         // 分源速览区块头「全部 N 源 ›」→ 8 源全集 Hub 二级页
-        onOpenSources = { nav.push(Page.Sources) },
+        onOpenSources = { onPush(Page.Sources) },
         // 分源卡片未就绪时的兜底出口 → 源完整列表二级页
-        onOpenSource = { source -> nav.push(sourcePageOf(source)) },
+        onOpenSource = { source -> onPush(sourcePageOf(source)) },
         listState = todayListState
     )
 }

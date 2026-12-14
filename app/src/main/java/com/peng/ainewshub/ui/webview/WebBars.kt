@@ -27,6 +27,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -125,6 +126,9 @@ internal fun ReadingProgressBadge(
     }
 }
 
+/** WebView 底栏按钮区在宽屏下的最大居中宽度,避免 5 颗按钮在大平板上拉得过散。 */
+private val WEB_BOTTOM_BAR_MAX_WIDTH = 600.dp
+
 /**
  * WebView 底部工具栏 —— 精简为 5 个高频拇指操作:
  * 后退 / 阅读模式 / 翻译(三态循环) / 收藏 / 分享。
@@ -164,7 +168,8 @@ internal fun WebBottomBar(
         modifier = Modifier
             .fillMaxWidth()
             .background(cs.surface)
-            .navigationBarsPadding()
+            .navigationBarsPadding(),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Spacer(
             Modifier
@@ -174,6 +179,7 @@ internal fun WebBottomBar(
         )
         Row(
             modifier = Modifier
+                .widthIn(max = WEB_BOTTOM_BAR_MAX_WIDTH)
                 .fillMaxWidth()
                 .padding(horizontal = 6.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.SpaceEvenly,

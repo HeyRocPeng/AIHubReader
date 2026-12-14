@@ -152,4 +152,80 @@ class AppNavStateTest {
 
         assertEquals(listOf(Page.ReadLater), nav.pages)
     }
+
+    @Test
+    fun `replaceTop 原地替换栈顶并分配新 stateKey 且保留下层列表`() {
+        val web1 = Page.Web("https://e.com/1", "A")
+        val web2 = Page.Web("https://e.com/2", "B")
+        val nav = AppNavState(listOf(Page.ReadLater, web1))
+        val listId = nav.entries[0].id
+        val firstWebId = nav.entries[1].id
+
+        assertTrue(nav.replaceTop(web2, ignoreTransitionGuard = true))
+
+        assertEquals(listOf(Page.ReadLater, web2), nav.pages)
+        assertEquals(listId, nav.entries[0].id)
+        assertNotEquals(firstWebId, nav.entries[1].id)
+        assertFalse(nav.isNavigatingBack)
+    }
+
+    @Test
+    fun `replaceTop 栈顶同页去重且空栈退化为入栈`() {
+        val web = Page.Web("https://e.com/1", "A")
+        val nav = AppNavState(emptyList<Page>())
+
+        assertTrue(nav.replaceTop(web, ignoreTransitionGuard = true))
+        val id = nav.entries.single().id
+        assertFalse(nav.replaceTop(web, ignoreTransitionGuard = true))
+        assertEquals(id, nav.entries.single().id)
+    }
+
+    @Test
+    fun `popSplitList 在双栏二级页加详情形态下连弹两层`() {
+        val web = Page.Web("https://e.com/1", "A")
+        val nav = AppNavState(listOf(Page.More, Page.ReadLater, web))
+
+        nav.popSplitList()
+
+        assertEquals(listOf(Page.More), nav.pages)
+        assertTrue(nav.isNavigatingBack)
+
+        val hnComments = Page.HackerNewsComments(
+            com.peng.ainewshub.data.model.HackerNewsStory(id = 1, title = "HN")
+        )
+        val navHn = AppNavState(listOf(Page.Sources, Page.HackerNews, hnComments))
+        navHn.popSplitList()
+        assertEquals(listOf(Page.Sources), navHn.pages)
+    }
+
+    @Test
+    fun `popSplitList 仅根页加 Web 或非 Web 栈顶时退化为单弹`() {
+        val navRootWeb = AppNavState(listOf(Page.Web("https://e.com/1", "A")))
+        navRootWeb.popSplitList()
+        assertTrue(navRootWeb.isRoot)
+        assertTrue(navRootWeb.isNavigatingBack)
+
+        val navTwoLists = AppNavState(listOf(Page.More, Page.Settings))
+        navTwoLists.popSplitList()
+        assertEquals(listOf(Page.More), navTwoLists.pages)
+    }
+
+    @Test
+    fun `连续入栈与双栏替换期间所有活跃 stateKey 严格大于零且互不重复`() {
+        val nav = AppNavState(emptyList<Page>())
+        val hn = Page.HackerNews
+        val comments1 = Page.HackerNewsComments(com.peng.ainewshub.data.model.HackerNewsStory(1, "S1"))
+        val comments2 = Page.HackerNewsComments(com.peng.ainewshub.data.model.HackerNewsStory(2, "S2"))
+        val web = Page.Web("https://e.com/1", "A")
+
+        nav.push(Page.Sources)
+        nav.push(hn)
+        nav.push(comments1)
+        nav.replaceTop(comments2, ignoreTransitionGuard = true)
+        nav.push(web)
+
+        val ids = nav.entries.map { it.id }
+        assertTrue(ids.all { it > Screen.RootShell.stateKey })
+        assertEquals(ids.size, ids.distinct().size)
+    }
 }

@@ -134,4 +134,18 @@ class PageBundleTest {
         assertFalse(isRootSearchTransition(search, web))
         assertFalse(isRootSearchTransition(root, more))
     }
+
+    @Test
+    fun `宽屏布局契约 仅 Web 与词云铺满全宽 其余走可读专栏限宽`() {
+        // 钉住顶层 760dp 居中限宽容器的放行白名单：仅 WebView 与纯 Canvas 词云全宽
+        assertFalse(Screen.RootShell.usesFullWidth)
+        samplePages.forEach { page ->
+            val expectFullWidth = page is Page.Web || page is Page.TrendsCloud
+            assertEquals("usesFullWidth 不符: ${page::class.simpleName}", expectFullWidth, page.usesFullWidth)
+            assertEquals(expectFullWidth, Screen.Secondary(page, stateKey = 1L).usesFullWidth)
+
+            val expectSplitDetail = page is Page.Web || page is Page.HackerNewsComments
+            assertEquals("isSplitDetail 不符: ${page::class.simpleName}", expectSplitDetail, page.isSplitDetail)
+        }
+    }
 }

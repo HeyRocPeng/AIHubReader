@@ -60,9 +60,12 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme">
         <!-- singleTask:单 Activity 架构,外部深链把既有任务带回前台走 onNewIntent,
-             避免每次深链都新开 Activity 实例 -->
+             避免每次深链都新开 Activity 实例;
+             configChanges:折叠屏开合(含内外屏 density 变化)、平板旋转/分屏缩放及外接键鼠
+             插拔时不销毁重建 Activity,由 Compose 响应配置重组,避免 WebView 丢失页面与阅读状态。 -->
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:launchMode="singleTask">
             <intent-filter>
@@ -103,6 +106,7 @@
              exported=true 必须(系统跨进程拉起);透明主题避免闪全屏白底。 -->
         <activity
             android:name=".ui.translate.TranslateSelectionActivity"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|density|keyboard|keyboardHidden|navigation"
             android:exported="true"
             android:label="@string/translate_label"
             android:theme="@style/AppTheme.Translucent">

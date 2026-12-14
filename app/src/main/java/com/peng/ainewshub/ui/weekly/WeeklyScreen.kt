@@ -325,6 +325,7 @@ private fun WeeklyHistorySheet(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .weight(1f, fill = false)
                     .heightIn(max = 460.dp)
             ) {
                 grouped.forEach { (year, weeks) ->

@@ -153,4 +153,9 @@
     <string name="excerpt_action_open_original">Open article</string>
     <string name="excerpt_action_delete">Delete</string>
     <string name="excerpt_action_locate">Locate</string>
+
+    <!-- ===== Wide-screen split pane & AI side panel ===== -->
+    <string name="webview_split_expand">Expand reader</string>
+    <string name="webview_split_collapse">Show split view</string>
+    <string name="webview_side_panel_close">Close panel</string>
 </resources>
