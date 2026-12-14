@@ -223,7 +223,7 @@ print(hn['items'][0]['title'])
 | `dataFetchedAt` | 输入快照里最大的 `fetched_at_ms`(「数据截至」) |
 | `missingSources` | 本批没有落盘快照的源 key 数组(抓取失败,或本地 `out/` 里只剩上一次的旧快照——2026-11 起总览只认本批快照;页脚标注用) |
 | `digest` | 跨源「今日综述」(3-4 句简体中文,AI 生成;长度上限演变:初版 ≤120 字 → 2026-09-26 收紧 3-4 句/≤180 → 2026-10-01 放宽 ≤300 字符,现产出 262-295 字)。可能为空串(AI 未返回/旧数据无此字段),消费方空串不渲染 |
-| `items` | 今日热点 Top10,breaking 条目排最前。每项含 `source`/`title`/`url`/`metrics`(从快照回填的最终值) + `comment`(AI 短评;长度演变:初版一句话 ≤40 字 → 2026-10-29 放宽 80~160 字、2~4 句、首句给结论) + `breaking` + `breakingReason`(仅 breaking=true 有,同步放宽至 80~160 字) |
+| `items` | 今日热点 Top10,breaking 条目排最前。每项含 `source`/`url`/`metrics`(从快照回填) + `title`(2026-12 起由总览 AI 结合条目描述与同源要点产出简体中文标题,回填条目按 URL 复用分源摘要中文标题,缺省回退原标题) + 可选 `rawTitle`(仅 `title` 经中文化改写且不同于原标题时落盘,供流水线跨日冷却比对,App 端忽略) + `comment`(AI 短评;长度演变:初版一句话 ≤40 字 → 2026-10-29 放宽 80~160 字、2~4 句、首句给结论) + `breaking` + `breakingReason`(仅 breaking=true 有,同步放宽至 80~160 字) |
 
 **与单源 `ai_summary_v2` 的区别**:`ai_summary_v2` 是各源快照内的分源要点(8 个独立摘要);`latest_overview` 是跨 8 源的综合研判(1 个总榜),AI 会按跨源归一化热度档位排序、合并同事件、标 breaking。
 

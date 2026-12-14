@@ -1149,3 +1149,144 @@ def test_generate_aligned_digest_成功采用二次综述_失败回退首次(mon
     assert ov._generate_aligned_digest(top, DAY, "u", "m", "k", fallback_digest="旧综述") == "旧综述"
     monkeypatch.setattr(ov.ai_client, "call_llm", lambda *a, **kw: {"digest": "太短"})
     assert ov._generate_aligned_digest(top, DAY, "u", "m", "k", fallback_digest="旧综述") == "旧综述"
+
+
+# ===== 中文化展示标题 titleZh + rawTitle 冷却保真 + blurb 放宽 =====
+
+def test_titleZh_正常落盘中文标题并附rawTitle_相同则不冗余():
+    snapshots = {
+        "github-trending": {"fetched_at_ms": FETCHED_MS, "items": [
+            _gh("claude-code", "https://gh.dev/cc", 500)]},
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ai("智谱开源新一代代码模型", "https://aihot.news/z", 90)]},
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "github-trending:0", "titleEcho": "o/claude-c",
+         "titleZh": "o/claude-code：终端代理式编程助手", "analysis": "点评"},
+        {"ref": "aihot-featured:0", "titleEcho": "智谱开源新一代代码模",
+         "titleZh": "智谱开源新一代代码模型", "analysis": "点评"},
+    ]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    by_src = {e["source"]: e for e in result}
+    assert by_src["github-trending"]["title"] == "o/claude-code：终端代理式编程助手"
+    assert by_src["github-trending"]["rawTitle"] == "o/claude-code"
+    assert by_src["aihot-featured"]["title"] == "智谱开源新一代代码模型"
+    assert "rawTitle" not in by_src["aihot-featured"]
+
+
+def test_titleZh_echo错绑同步丢弃防张冠李戴():
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("OpenAI cuts out Cursor", "https://e.dev/cursor", 500)]},
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "hackernews:0", "titleEcho": "Wrong chip",
+         "titleZh": "错误绑定的芯片标题", "analysis": "错误点评"}]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert result[0]["title"] == "OpenAI cuts out Cursor"
+    assert "rawTitle" not in result[0]
+    assert result[0]["comment"] == ""
+
+
+def test_titleZh_超长异常拒收并按URL回退分源摘要标题():
+    snapshots = {
+        "hackernews": {
+            "fetched_at_ms": FETCHED_MS,
+            "items": [_hn("Long title target", "https://e.dev/t", 500)],
+            "ai_summary_v2": [
+                {"title": "分源摘要生成的中文标题", "desc": "摘要", "url": "https://e.dev/t"}
+            ],
+        },
+    }
+    too_long = "这是一段被模型误塞进标题字段的超长分析内容" * 6
+    ai_data = {"digest": "", "items": [
+        {"ref": "hackernews:0", "titleEcho": "Long title",
+         "titleZh": too_long, "analysis": "点评"}]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert result[0]["title"] == "分源摘要生成的中文标题"
+    assert result[0]["rawTitle"] == "Long title target"
+
+
+def test_回填条目_优先按URL复用同源分源摘要中文标题():
+    snapshots = {
+        "hackernews": {
+            "fetched_at_ms": FETCHED_MS,
+            "items": [
+                _hn("Primary AI story", "https://e.dev/1", 600),
+                _hn("Backfill LLM runtime", "https://e.dev/2", 400),
+                _hn("Backfill without summary AI", "https://e.dev/3", 300),
+            ],
+            "ai_summary_v2": [
+                {"title": "回填项：新一代开源 LLM 运行时", "desc": "d", "url": "https://e.dev/2"},
+            ],
+        },
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "hackernews:0", "titleZh": "主条目中文标题", "analysis": "点评"}]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    by_url = {e["url"]: e for e in result}
+    assert by_url["https://e.dev/2"]["comment"] == ""
+    assert by_url["https://e.dev/2"]["title"] == "回填项：新一代开源 LLM 运行时"
+    assert by_url["https://e.dev/2"]["rawTitle"] == "Backfill LLM runtime"
+    assert by_url["https://e.dev/3"]["title"] == "Backfill without summary AI"
+    assert "rawTitle" not in by_url["https://e.dev/3"]
+
+
+def test_titleZh_跨源去重与跨日冷却仍基于rawTitle保真():
+    # 批内跨源同事件:即便模型给中文标题改写得字面差异较大,仍按原始标题去重
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Shopify is moving from React Native back to Swift and Kotlin",
+                "https://e.dev/shopify", 900),
+            _hn("Fresh AI compiler release", "https://e.dev/fresh", 500),
+        ]},
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ai("Shopify 宣布从 React Native 全面迁回 Swift 和 Kotlin 原生开发",
+                "https://aihot.news/shopify", 85),
+        ]},
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "hackernews:0", "titleZh": "电商巨头放弃跨端框架回归原生开发", "analysis": "点评1"},
+        {"ref": "aihot-featured:0", "titleZh": "Shopify 宣布从 React Native 全面迁回原生", "analysis": "点评2"},
+        {"ref": "hackernews:1", "titleZh": "全新 AI 编译器发布", "analysis": "点评3"},
+    ]}
+    # 上一期已报过同一事件(昨日落盘为中文 title + 英文 rawTitle,URL 不同)
+    prev = [{"source": "rundown-ai",
+             "title": "旧版电商迁回原生报道",
+             "rawTitle": "Shopify is moving from React Native back to Swift and Kotlin",
+             "url": "https://r.dev/yesterday"}]
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY, previous_items=prev)
+    # 1. aihot:0 与 hn:0 批内跨源去重,只留 2 条
+    assert len(result) == 2
+    # 2. hn:0 通过 rawTitle 命中上期 carryover,被降位到新鲜条目之后
+    assert result[0]["title"] == "全新 AI 编译器发布"
+    assert result[1]["title"] == "电商巨头放弃跨端框架回归原生开发"
+    assert result[1]["rawTitle"].startswith("Shopify is moving")
+
+
+def test_titleZh_中文展示标题含传言词同样触发breaking降级():
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Anthropic IPO timeline discussion", "https://e.dev/ipo", 900)]},
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ai("佐证报道", "https://aihot.news/ipo", 80)]},
+    }
+    ai_data = {"digest": "", "items": [
+        {"ref": "hackernews:0", "titleZh": "消息称 Anthropic 最快 9 月上市",
+         "analysis": "市场高度关注其估值节奏。", "breaking": True,
+         "supportRefs": ["aihot-featured:0"],
+         "breakingReason": "HN 900 分讨论且 aihot 同步报道。"}]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert result[0]["title"] == "消息称 Anthropic 最快 9 月上市"
+    assert result[0]["breaking"] is False
+
+
+def test_总览输入段_blurb截断放宽保留完整英文描述():
+    desc = ("An open-source terminal coding agent that edits files, runs tests, "
+            "and manages git workflows automatically across repositories.")
+    snap = {"fetched_at_ms": FETCHED_MS, "items": [
+        {"owner": "acme", "name": "agent", "url": "https://gh.dev/a",
+         "starsToday": 300, "totalStars": 5000, "description": desc}]}
+    text = ov._build_section("github-trending", snap, DAY)
+    # 旧版 [:60] 会在 "runs te" 处腰斩,新版应保留到 "git workflows"
+    assert "runs tests, and manages git workflows" in text

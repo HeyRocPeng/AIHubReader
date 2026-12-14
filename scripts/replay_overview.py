@@ -118,7 +118,7 @@ def _carryover_report(new_items, prev_items):
     rows = []
     for e in new_items:
         if not e.get("breaking") and ov._is_carryover(
-                e.get("url", ""), e.get("title", ""), e.get("source", ""), prev_state):
+                e.get("url", ""), ov._match_title(e), e.get("source", ""), prev_state):
             rows.append(e.get("title", ""))
     return rows
 
@@ -199,6 +199,8 @@ def main():
     for i, e in enumerate(new.get("items", []), 1):
         mark = "[头条]" if e.get("breaking") else "     "
         print(f"{i:>2}. {mark} {e.get('title')}")
+        if e.get("rawTitle") and e.get("rawTitle") != e.get("title"):
+            print(f"      raw: {e.get('rawTitle')}")
         if e.get("breaking"):
             print(f"      reason: {e.get('breakingReason')}")
             print(f"      comment: {e.get('comment')}")
