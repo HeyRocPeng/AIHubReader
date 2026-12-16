@@ -78,6 +78,7 @@ Every link in the app opens in-app, never in an external browser, keeping long E
 - **AI Summaries history**: every generated web AI summary is persisted in Room and browsable from its own list — tap to reopen the summary sheet or jump straight to the original article
 - **Local backup & export**: export Read Later, Favorites (with groups & tags), and AI Summaries from Settings as lossless JSON (for non-destructive merge restore via SAF or file share) or clean Markdown notes (ready for Obsidian / Notion), strictly excluding API keys and caches
 - **Dynamic App Shortcuts**: long-press the app icon to jump directly to Read Later, Favorites, or AI Summaries (labels sync with the in-app language)
+- **Paper-ink Desk Calendar widget**: adaptive `2×2` / `4×2` / `4×4` home-screen calendar following the paper-ink light/dark palette — large serif date with weekend red ink and lunar date, a Canvas-rendered mini month grid on `4×4`, today's top story (falling back to a saved excerpt offline), and a quiet Read Later entry; refreshes on system schedule, date changes, and in-app updates with zero background keep-alive
 
 ### Pipeline-generated AI digests
 

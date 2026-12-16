@@ -64,6 +64,8 @@ class ReadLaterRepositoryTest {
         }
 
         override fun observeCount(): Flow<Int> = store.map { it.size }
+
+        override suspend fun count(): Int = store.value.size
     }
 
     @Test

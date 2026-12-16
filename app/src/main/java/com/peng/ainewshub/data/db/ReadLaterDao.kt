@@ -65,4 +65,8 @@ interface ReadLaterDao {
     /** 稍后读总数流（更多页徽标 / 清空按钮显隐 / hasMore 判断）。 */
     @Query("SELECT COUNT(*) FROM read_later")
     fun observeCount(): Flow<Int>
+
+    /** 一次性读取稍后读总数（桌面小组件快速刷新用）。 */
+    @Query("SELECT COUNT(*) FROM read_later")
+    suspend fun count(): Int
 }

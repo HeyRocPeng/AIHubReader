@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 方案 3 头条左红竖线（2dp 宽，随容器文字高度自适应，minSdk 24 原生支持） -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="2dp"
+        android:top="2dp"
+        android:bottom="2dp"
+        android:gravity="start|fill_vertical">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/widget_primary" />
+            <corners android:radius="1dp" />
+        </shape>
+    </item>
+</layer-list>

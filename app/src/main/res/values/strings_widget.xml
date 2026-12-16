@@ -1,0 +1,78 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 纸质台历桌面小组件文案(中文全集;英文在 values-en/strings_widget.xml) -->
+<resources>
+    <string name="widget_daily_calendar_label">纸墨台历</string>
+    <string name="widget_daily_calendar_description">极简纸墨书页台历：大号日期、整月月历、今日头版与稍后读入口</string>
+
+    <string name="widget_read_later_count">稍后读 %1$d ›</string>
+    <string name="widget_read_later_empty">稍后读 ›</string>
+    <string name="widget_lead_kicker">今日头版</string>
+    <string name="widget_lead_kicker_with_source">今日头版 · %1$s</string>
+    <string name="widget_edition_no">NO.%1$d</string>
+    <string name="widget_lunar_prefix">农历%1$s</string>
+
+    <string name="widget_offline_excerpt_label">个人划词摘录</string>
+    <string name="widget_offline_empty">今日头版尚未同步，轻触打开查看</string>
+    <string name="widget_offline_read_later_hint">稍后读 · %1$d 篇待消化</string>
+    <string name="widget_offline_open_hint">轻触打开今日早报</string>
+
+    <string-array name="widget_weekdays_full">
+        <item>星期一</item>
+        <item>星期二</item>
+        <item>星期三</item>
+        <item>星期四</item>
+        <item>星期五</item>
+        <item>星期六</item>
+        <item>星期日</item>
+    </string-array>
+
+    <string-array name="widget_weekdays_en_upper">
+        <item>MONDAY</item>
+        <item>TUESDAY</item>
+        <item>WEDNESDAY</item>
+        <item>THURSDAY</item>
+        <item>FRIDAY</item>
+        <item>SATURDAY</item>
+        <item>SUNDAY</item>
+    </string-array>
+
+    <string-array name="widget_weekdays_mini">
+        <item>一</item>
+        <item>二</item>
+        <item>三</item>
+        <item>四</item>
+        <item>五</item>
+        <item>六</item>
+        <item>日</item>
+    </string-array>
+
+    <string-array name="widget_months_short">
+        <item>JAN</item>
+        <item>FEB</item>
+        <item>MAR</item>
+        <item>APR</item>
+        <item>MAY</item>
+        <item>JUN</item>
+        <item>JUL</item>
+        <item>AUG</item>
+        <item>SEP</item>
+        <item>OCT</item>
+        <item>NOV</item>
+        <item>DEC</item>
+    </string-array>
+
+    <string-array name="widget_months_full_upper">
+        <item>JANUARY</item>
+        <item>FEBRUARY</item>
+        <item>MARCH</item>
+        <item>APRIL</item>
+        <item>MAY</item>
+        <item>JUNE</item>
+        <item>JULY</item>
+        <item>AUGUST</item>
+        <item>SEPTEMBER</item>
+        <item>OCTOBER</item>
+        <item>NOVEMBER</item>
+        <item>DECEMBER</item>
+    </string-array>
+</resources>

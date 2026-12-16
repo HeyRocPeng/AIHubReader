@@ -13,6 +13,7 @@ import com.peng.ainewshub.data.source.ArchiveHttpClient
 import com.peng.ainewshub.ui.ensureMinRefreshSpin
 import com.peng.ainewshub.ui.RefreshNotices
 import com.peng.ainewshub.ui.i18n.localized
+import com.peng.ainewshub.widget.DailyCalendarWidgetUpdater
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -103,6 +104,7 @@ class OverviewViewModel(application: Application) : AndroidViewModel(application
                             RefreshNotices.notifyNoNewBatch(it.generatedAt)
                         }
                         _state.value = OverviewState.Success(it)
+                        DailyCalendarWidgetUpdater.notifyDataChanged(getApplication(), it)
                     },
                     onFailure = { e ->
                         Log.w("UiError", "总览加载失败: ${e.message ?: "(no message)"}", e)

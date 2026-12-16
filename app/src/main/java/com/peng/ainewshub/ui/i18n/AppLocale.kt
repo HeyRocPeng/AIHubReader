@@ -6,6 +6,7 @@ import android.content.res.Configuration
 import com.peng.ainewshub.data.prefs.AppLanguage
 import com.peng.ainewshub.data.prefs.SettingsStore
 import com.peng.ainewshub.ui.nav.AppShortcuts
+import com.peng.ainewshub.widget.DailyCalendarWidgetUpdater
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import java.util.Locale
@@ -59,6 +60,7 @@ object AppLocale {
         store.updateLanguage(lang)
         cached = lang
         AppShortcuts.register(activity.applicationContext)
+        DailyCalendarWidgetUpdater.notifyDataChanged(activity.applicationContext)
         activity.recreate()
     }
 }

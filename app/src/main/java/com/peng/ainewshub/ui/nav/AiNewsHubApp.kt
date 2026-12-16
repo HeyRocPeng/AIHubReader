@@ -98,6 +98,9 @@ import java.util.Locale
 import com.peng.ainewshub.data.prefs.FontScale
 import com.peng.ainewshub.data.prefs.SettingsStore
 import com.peng.ainewshub.data.prefs.ThemeMode
+import com.peng.ainewshub.widget.DailyCalendarWidgetUpdater
+import com.peng.ainewshub.widget.WidgetWebLaunch
+import kotlinx.coroutines.flow.drop
 
 /** 浅色系统栏 scrim(与 AndroidX enableEdgeToEdge 默认值一致)。ARGB 32 位带符号整数。 */
 
@@ -147,6 +150,12 @@ internal fun AiNewsHubApp(
     /** 桌面快捷方式直达目标页(稍后读 / 收藏 / AI 总结):非 null 时清空旧栈直达并消费。 */
     pendingShortcutPage: Page? = null,
     onShortcutPageConsumed: () -> Unit = {},
+    /** 桌面小组件点击热点直达内置 WebView:非 null 时记录已读并直达该文章。 */
+    pendingWidgetWebLaunch: WidgetWebLaunch? = null,
+    onWidgetWebLaunchConsumed: () -> Unit = {},
+    /** 桌面小组件点击日期区回到「今天」根页。 */
+    pendingWidgetOpenToday: Boolean = false,
+    onWidgetOpenTodayConsumed: () -> Unit = {},
     /** 外部链接分享待确认请求(`ACTION_SEND` + `text/plain`):非 null 时弹确认框,操作或取消后清空。 */
     pendingSharedLink: SharedLink? = null,
     onPendingSharedLinkDismissed: () -> Unit = {},
@@ -359,6 +368,29 @@ internal fun AiNewsHubApp(
         val target = pendingShortcutPage ?: return@LaunchedEffect
         nav.replaceWith(target)
         onShortcutPageConsumed()
+    }
+
+    // 桌面小组件点击热点行:清空旧栈并走内置 WebView 打开文章，同步记录浏览历史
+    LaunchedEffect(pendingWidgetWebLaunch) {
+        val req = pendingWidgetWebLaunch ?: return@LaunchedEffect
+        nav.replaceWith(Page.Web(req.url, req.title, req.source))
+        scope.launch { browseHistoryRepo.record(req.url, req.title, req.source) }
+        onWidgetWebLaunchConsumed()
+    }
+
+    // 桌面小组件点击日期区 / 展开全部:回到「今天」根页
+    LaunchedEffect(pendingWidgetOpenToday) {
+        if (pendingWidgetOpenToday) {
+            nav.popToRoot()
+            onWidgetOpenTodayConsumed()
+        }
+    }
+
+    // 稍后读数量变动时同步刷新桌面小组件胶囊数字（跳过首帧，避免无谓重绘）
+    LaunchedEffect(readLaterRepo) {
+        readLaterRepo.observeCount().drop(1).collect {
+            DailyCalendarWidgetUpdater.notifyDataChanged(appContext)
+        }
     }
 
     // 全局轻提示顶部胶囊(「已是最新批次」/ 离线兜底的宿主,样式见 NoticePill):

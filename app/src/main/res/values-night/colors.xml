@@ -3,4 +3,20 @@
     <!-- 深色窗口背景(Color.kt DarkSurface 墨底):AppTheme 深色版本随 -night
          限定符自动切换,深色用户冷启动不再先白屏再变暗。 -->
     <color name="window_background">#1B1917</color>
+
+    <!-- 纸质日历桌面小组件色槽(严格对齐 Color.kt 纸墨日报深色板) -->
+    <color name="widget_paper">#1B1917</color>
+    <color name="widget_paper_low">#201D19</color>
+    <color name="widget_paper_high">#2A2721</color>
+    <color name="widget_paper_stack_1">#26231E</color>
+    <color name="widget_paper_stack_2">#37332C</color>
+    <color name="widget_ink">#E8E4DA</color>
+    <color name="widget_ink_variant">#A8A294</color>
+    <color name="widget_ink_muted">#7D786D</color>
+    <color name="widget_primary">#E07A56</color>
+    <color name="widget_on_primary">#2A0F06</color>
+    <color name="widget_gold">#D2AC72</color>
+    <color name="widget_outline">#6E695F</color>
+    <color name="widget_hairline">#2E2B26</color>
+    <color name="widget_rule_strong">#E8E4DA</color>
 </resources>

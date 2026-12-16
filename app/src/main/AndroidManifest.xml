@@ -116,5 +116,22 @@
                 <data android:mimeType="text/plain" />
             </intent-filter>
         </activity>
+
+        <!-- 桌面小组件「纸墨台历」(方案 3 极简留白书页 + 4x4 迷你月历，自适应 2x2 / 4x2 / 4x4):
+             定时更新 + 跨日/时区变更自动切换日期，不做后台保活。 -->
+        <receiver
+            android:name=".widget.DailyCalendarWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_daily_calendar_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.TIME_SET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_calendar_widget_info" />
+        </receiver>
     </application>
 </manifest>

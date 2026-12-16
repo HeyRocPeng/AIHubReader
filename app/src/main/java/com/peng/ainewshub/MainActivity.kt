@@ -19,6 +19,7 @@ import com.peng.ainewshub.ui.nav.AppShortcuts
 import com.peng.ainewshub.ui.nav.Page
 import com.peng.ainewshub.ui.nav.SharedLink
 import com.peng.ainewshub.ui.nav.extractSharedLink
+import com.peng.ainewshub.widget.WidgetWebLaunch
 
 class MainActivity : ComponentActivity() {
 
@@ -32,6 +33,14 @@ class MainActivity : ComponentActivity() {
          * [installPendingUpdate]。
          */
         const val EXTRA_INSTALL_UPDATE = "com.peng.ainewshub.extra.INSTALL_UPDATE"
+
+        /** Intent extra:桌面小组件点击日期区 / 「展开全部」回到「今天」根页。 */
+        const val EXTRA_WIDGET_OPEN_TODAY = "com.peng.ainewshub.extra.WIDGET_OPEN_TODAY"
+
+        /** Intent extra:桌面小组件点击热点行，在内置 WebView 中打开文章。 */
+        const val EXTRA_WIDGET_OPEN_URL = "com.peng.ainewshub.extra.WIDGET_OPEN_URL"
+        const val EXTRA_WIDGET_OPEN_TITLE = "com.peng.ainewshub.extra.WIDGET_OPEN_TITLE"
+        const val EXTRA_WIDGET_OPEN_SOURCE = "com.peng.ainewshub.extra.WIDGET_OPEN_SOURCE"
     }
 
     /** 待确认的外部链接分享请求(Compose 状态:onCreate/onNewIntent 写入,弹窗确认/取消后清空)。 */
@@ -42,6 +51,12 @@ class MainActivity : ComponentActivity() {
 
     /** 待消费的桌面快捷方式目标页(长按图标直达稍后读 / 收藏 / AI 总结)。 */
     private var pendingShortcutPage by mutableStateOf<Page?>(null)
+
+    /** 待消费的桌面小组件文章直达请求(点击热点行打开内置 WebView)。 */
+    private var pendingWidgetWebLaunch by mutableStateOf<WidgetWebLaunch?>(null)
+
+    /** 待消费的桌面小组件回根页请求(点击日期区 / 展开全部)。 */
+    private var pendingWidgetOpenToday by mutableStateOf(false)
 
     /** 窗口获得焦点计数：用于驱动可选的「回到前台检测剪贴板链接」（Android 10+ 须窗口获焦后才可读剪贴板）。 */
     private var windowFocusTick by mutableIntStateOf(0)
@@ -60,6 +75,7 @@ class MainActivity : ComponentActivity() {
                 openAiServiceRequest = true
             }
             applyShortcutTarget(intent)
+            applyWidgetLaunch(intent)
             applySharedLink(intent)
             installPendingUpdate(intent)
         }
@@ -69,6 +85,10 @@ class MainActivity : ComponentActivity() {
                 onAiServiceConsumed = { openAiServiceRequest = false },
                 pendingShortcutPage = pendingShortcutPage,
                 onShortcutPageConsumed = { pendingShortcutPage = null },
+                pendingWidgetWebLaunch = pendingWidgetWebLaunch,
+                onWidgetWebLaunchConsumed = { pendingWidgetWebLaunch = null },
+                pendingWidgetOpenToday = pendingWidgetOpenToday,
+                onWidgetOpenTodayConsumed = { pendingWidgetOpenToday = false },
                 pendingSharedLink = pendingSharedLink,
                 onPendingSharedLinkDismissed = { pendingSharedLink = null },
                 windowFocusTick = windowFocusTick
@@ -91,6 +111,7 @@ class MainActivity : ComponentActivity() {
             openAiServiceRequest = true
         }
         applyShortcutTarget(intent)
+        applyWidgetLaunch(intent)
         applySharedLink(intent)
         installPendingUpdate(intent)
     }
@@ -98,6 +119,24 @@ class MainActivity : ComponentActivity() {
     /** 解析桌面快捷方式 Intent，写入待消费目标页。 */
     private fun applyShortcutTarget(intent: Intent) {
         AppShortcuts.extractTargetPage(intent)?.let { pendingShortcutPage = it }
+    }
+
+    /** 解析桌面小组件点击 Intent（打开单篇文章或返回「今天」根页）。 */
+    private fun applyWidgetLaunch(intent: Intent) {
+        val url = intent.getStringExtra(EXTRA_WIDGET_OPEN_URL)?.trim().orEmpty()
+        if (url.isNotEmpty()) {
+            val title = intent.getStringExtra(EXTRA_WIDGET_OPEN_TITLE)?.trim().orEmpty()
+            val source = intent.getStringExtra(EXTRA_WIDGET_OPEN_SOURCE)?.trim()?.ifEmpty { null }
+            pendingWidgetWebLaunch = WidgetWebLaunch(
+                url = url,
+                title = title.ifEmpty { url },
+                source = source
+            )
+            return
+        }
+        if (intent.getBooleanExtra(EXTRA_WIDGET_OPEN_TODAY, false)) {
+            pendingWidgetOpenToday = true
+        }
     }
 
     /**

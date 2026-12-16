@@ -57,4 +57,8 @@ interface ArticleExcerptDao {
     /** 摘录总数流。 */
     @Query("SELECT COUNT(*) FROM article_excerpts")
     fun observeCount(): Flow<Int>
+
+    /** 读取最新一条摘录（桌面小组件离线兜底展示用）。 */
+    @Query("SELECT * FROM article_excerpts ORDER BY createdAt DESC, id DESC LIMIT 1")
+    suspend fun getLatest(): ArticleExcerptEntity?
 }

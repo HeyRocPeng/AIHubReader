@@ -3,4 +3,20 @@
     <!-- 窗口背景 = 纸墨版面底色(Color.kt LightSurface):冷启动首帧窗口与
          Compose 首帧同色,消灭"先白后墨"的闪变;深色对应 values-night/colors.xml。 -->
     <color name="window_background">#FBFAF7</color>
+
+    <!-- 纸质日历桌面小组件色槽(严格对齐 Color.kt 纸墨日报浅色板) -->
+    <color name="widget_paper">#FBFAF7</color>
+    <color name="widget_paper_low">#F5F2EA</color>
+    <color name="widget_paper_high">#ECE8DE</color>
+    <color name="widget_paper_stack_1">#ECE7DB</color>
+    <color name="widget_paper_stack_2">#D6CFC0</color>
+    <color name="widget_ink">#1B1A17</color>
+    <color name="widget_ink_variant">#57534A</color>
+    <color name="widget_ink_muted">#8C867A</color>
+    <color name="widget_primary">#B93B1D</color>
+    <color name="widget_on_primary">#FFF8F4</color>
+    <color name="widget_gold">#9C6B2F</color>
+    <color name="widget_outline">#B5B0A3</color>
+    <color name="widget_hairline">#E4E0D6</color>
+    <color name="widget_rule_strong">#1B1A17</color>
 </resources>
