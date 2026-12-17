@@ -438,17 +438,8 @@ private fun TodayContent(
                 item(key = "hero_skeleton", contentType = "skeleton") {
                     EditorialLeadSkeleton()
                 }
-                item(key = "focus_head_skeleton", contentType = "focus-head") {
-                    Spacer(Modifier.height(24.dp))
-                    SectionHeader(
-                        title = stringResource(R.string.today_focus_section),
-                        showAccent = false,
-                        large = true,
-                        contentPadding = TODAY_SECTION_HEADER_PADDING
-                    )
-                }
-                items(count = 4, key = { "focus_skeleton_$it" }, contentType = { "skeleton" }) { idx ->
-                    FocusRowSkeleton(showTopDivider = idx > 0)
+                items(count = 4, key = { "focus_skeleton_$it" }, contentType = { "skeleton" }) {
+                    FocusRowSkeleton(showTopDivider = true)
                 }
             }
             is OverviewState.NoData -> item(key = "overview_empty", contentType = "notice") {
@@ -510,23 +501,16 @@ private fun TodayContent(
                     }
                 }
 
-                // 今日重点:无框纸面编排流 + 发丝线分隔
+                // 今日主榜:无框纸面编排流,由头版或综述底部的发丝线直接承接 01 条目
                 if (regularEntries.isNotEmpty()) {
-                    item(key = "focus_head", contentType = "section-head") {
-                        if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
+                    if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
+                        item(key = "focus_divider", contentType = "section-divider") {
                             Spacer(Modifier.height(4.dp))
                             HairlineDivider(
                                 startIndent = TODAY_HORIZONTAL_PADDING,
                                 endIndent = TODAY_HORIZONTAL_PADDING
                             )
                         }
-                        Spacer(Modifier.height(24.dp))
-                        SectionHeader(
-                            title = stringResource(R.string.today_focus_section),
-                            showAccent = false,
-                            large = true,
-                            contentPadding = TODAY_SECTION_HEADER_PADDING
-                        )
                     }
                     itemsIndexed(
                         items = regularEntries,

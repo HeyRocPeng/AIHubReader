@@ -14,7 +14,6 @@
     <!-- 「今天」页 Breaking 头条区块节头 -->
     <string name="today_breaking_section">今日头条</string>
     <!-- 「今天」页 Top10 区块小节条 -->
-    <string name="today_focus_section">今日重点</string>
     <!-- 「今天」页今日重点阅读进度与未读筛选 -->
     <!-- 「今天」页分源横滑区块节头及右侧全部源入口 -->
     <string name="today_sources_section">分源速览</string>

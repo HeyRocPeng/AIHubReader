@@ -10,7 +10,6 @@
     <!-- Today tab breaking section header -->
     <string name="today_breaking_section">Top Story</string>
     <!-- Today tab Top10 section header -->
-    <string name="today_focus_section">Today\'s Highlights</string>
     <!-- Today tab highlights reading progress & unread filter -->
     <!-- Today tab per-source horizontal deck header & trailing link -->
     <string name="today_sources_section">Sources at a Glance</string>
