@@ -89,9 +89,7 @@ import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.rememberReadUrls
-import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
-import com.peng.ainewshub.ui.theme.LocalAppDarkTheme
 import com.peng.ainewshub.ui.theme.TrackingWide
 import com.peng.ainewshub.ui.weekly.WeeklyViewModel
 import kotlinx.coroutines.launch
@@ -103,9 +101,9 @@ import kotlinx.coroutines.launch
  *  1. 精简报头:左置品牌字标 + 刊期副标,右置「搜索」「稍后读」「更多」胶囊按钮;
  *  2. AI 今日综述社论引文带(去卡片化左红竖线,折叠 3 行可展开);
  *  3. 头版 Breaking 焦区(0.5dp 发丝线起头 + 20sp 大标题 + 次条紧凑副头条);
- *  4. 「今日重点」无框纸面编排流(发丝线分隔 + 阅读进度 + 仅看未读轻筛选);
+ *  4. 「今日重点」无框纸面编排流(发丝线分隔);
  *  5. 「分源速览」大留白 + 0.5dp 发丝线起头 + 源目录芯片切换条 + 原地 3 条预览面板;
- *  6. 本周 AI 周刊封底墨卡(最新一期就绪时渲染)。
+ *  6. 本周 AI 周刊轻暖纸卡(最新一期就绪时渲染)。
  *
  * 右下角仅在滚过一屏后浮现回顶按钮,常态零遮挡。
  */
@@ -380,7 +378,7 @@ private fun TodayMasthead(
 }
 
 /**
- * 首页主体:综述引文带 → 头版 Breaking 焦区 → 今日重点无框纸面流 → 分源芯片切换器 → 周刊反色封底卡。
+ * 首页主体:综述引文带 → 头版 Breaking 焦区 → 今日重点无框纸面流 → 分源芯片切换器 → 周刊轻暖纸卡。
  */
 @Composable
 private fun TodayContent(
@@ -405,7 +403,6 @@ private fun TodayContent(
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
     val readUrls = rememberReadUrls()
-    var unreadOnly by rememberSaveable { mutableStateOf(false) }
 
     // Top10 稳定 key:url 优先,重复/空以出现序号消歧
     val topKeys = remember(overviewState) {
@@ -513,19 +510,8 @@ private fun TodayContent(
                     }
                 }
 
-                // 今日重点:无框纸面编排流 + 发丝线分隔 + 阅读进度 + 仅看未读轻筛选
+                // 今日重点:无框纸面编排流 + 发丝线分隔
                 if (regularEntries.isNotEmpty()) {
-                    val readCount = regularEntries.count { (_, e) ->
-                        e.url.isNotBlank() && e.url in readUrls
-                    }
-                    val regularWithRank = regularEntries.mapIndexed { pos, pair ->
-                        Triple(pos + 1, pair.first, pair.second)
-                    }
-                    val displayedEntries = if (unreadOnly) {
-                        regularWithRank.filterNot { (_, _, e) -> e.url.isNotBlank() && e.url in readUrls }
-                    } else {
-                        regularWithRank
-                    }
                     item(key = "focus_head", contentType = "section-head") {
                         if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
@@ -535,113 +521,45 @@ private fun TodayContent(
                             )
                         }
                         Spacer(Modifier.height(24.dp))
-                        val showUnreadControl = readCount > 0 || unreadOnly
                         SectionHeader(
                             title = stringResource(R.string.today_focus_section),
                             showAccent = false,
                             large = true,
-                            contentPadding = TODAY_SECTION_HEADER_PADDING,
-                            trailing = if (showUnreadControl) {
-                                {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                    ) {
-                                        Text(
-                                            text = stringResource(
-                                                R.string.today_focus_progress,
-                                                readCount,
-                                                regularEntries.size
-                                            ),
-                                            style = AppText.caption,
-                                            color = cs.onSurfaceVariant
-                                        )
-                                        val filterShape = MaterialTheme.shapes.extraSmall
-                                        Text(
-                                            text = stringResource(R.string.today_focus_unread_only),
-                                            style = AppText.caption,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = if (unreadOnly) cs.surface else cs.onSurfaceVariant,
-                                            modifier = Modifier
-                                                .clip(filterShape)
-                                                .background(if (unreadOnly) cs.onSurface else cs.surface)
-                                                .then(
-                                                    if (unreadOnly) Modifier
-                                                    else Modifier.border(1.dp, cs.outlineVariant, filterShape)
-                                                )
-                                                .clickable { unreadOnly = !unreadOnly }
-                                                .padding(horizontal = 9.dp, vertical = 5.dp)
-                                        )
-                                    }
-                                }
-                            } else {
-                                null
-                            }
+                            contentPadding = TODAY_SECTION_HEADER_PADDING
                         )
                     }
-                    if (displayedEntries.isEmpty()) {
-                        item(key = "focus_all_read", contentType = "focus-empty") {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = TODAY_HORIZONTAL_PADDING, vertical = 6.dp)
-                                    .clip(MaterialTheme.shapes.small)
-                                    .background(cs.surfaceContainerLow)
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Text(
-                                    text = stringResource(R.string.today_focus_all_read_title),
-                                    style = AppText.bodySmall,
-                                    color = cs.onSurfaceVariant,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = stringResource(R.string.today_focus_show_all),
-                                    style = AppText.caption,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = cs.primary,
-                                    modifier = Modifier
-                                        .clip(MaterialTheme.shapes.extraSmall)
-                                        .clickable { unreadOnly = false }
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                            }
-                        }
-                    } else {
-                        itemsIndexed(
-                            items = displayedEntries,
-                            key = { _, (_, origIdx, _) -> topKeys[origIdx] },
-                            contentType = { _, _ -> "focus-row" }
-                        ) { pos, (displayRank, origIdx, entry) ->
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                TopEntryRow(
-                                    rank = displayRank,
-                                    entry = entry,
-                                    isRead = entry.url in readUrls,
-                                    isFresh = topKeys[origIdx] in freshTopKeys,
-                                    horizontalPadding = TODAY_HORIZONTAL_PADDING,
-                                    onClick = {
-                                        onOpenUrl(
-                                            entry.url,
-                                            entry.title,
-                                            SummaryRepository.titleOf(context, entry.source)
-                                        )
-                                    },
-                                    onLongClick = {
-                                        onLongClickItem(
-                                            entry.url,
-                                            entry.title,
-                                            SummaryRepository.titleOf(context, entry.source)
-                                        )
-                                    }
-                                )
-                                if (pos < displayedEntries.lastIndex) {
-                                    HairlineDivider(
-                                        startIndent = TODAY_HORIZONTAL_PADDING,
-                                        endIndent = TODAY_HORIZONTAL_PADDING
+                    itemsIndexed(
+                        items = regularEntries,
+                        key = { _, (origIdx, _) -> topKeys[origIdx] },
+                        contentType = { _, _ -> "focus-row" }
+                    ) { pos, (origIdx, entry) ->
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            TopEntryRow(
+                                rank = pos + 1,
+                                entry = entry,
+                                isRead = entry.url in readUrls,
+                                isFresh = topKeys[origIdx] in freshTopKeys,
+                                horizontalPadding = TODAY_HORIZONTAL_PADDING,
+                                onClick = {
+                                    onOpenUrl(
+                                        entry.url,
+                                        entry.title,
+                                        SummaryRepository.titleOf(context, entry.source)
+                                    )
+                                },
+                                onLongClick = {
+                                    onLongClickItem(
+                                        entry.url,
+                                        entry.title,
+                                        SummaryRepository.titleOf(context, entry.source)
                                     )
                                 }
+                            )
+                            if (pos < regularEntries.lastIndex) {
+                                HairlineDivider(
+                                    startIndent = TODAY_HORIZONTAL_PADDING,
+                                    endIndent = TODAY_HORIZONTAL_PADDING
+                                )
                             }
                         }
                     }
@@ -705,7 +623,7 @@ private fun TodayContent(
                 )
             }
 
-            // ===== 本周 AI 周刊封底反色墨卡(最新一期就绪时展示) =====
+            // ===== 本周 AI 周刊轻暖纸卡(最新一期就绪时展示) =====
             if (weeklyDigest != null) {
                 item(key = "weekly_banner", contentType = "weekly-banner") {
                     WeeklyBannerCard(
@@ -719,8 +637,8 @@ private fun TodayContent(
 }
 
 /**
- * 本周 AI 周刊封底墨卡 —— 浅色下采用 inverseSurface / inverseOnSurface 在暖纸白底部压住重心,
- * 暗黑下保持深墨卡片层次(surfaceContainerHigh + 轻描边),避免 inverseSurface 翻白刺眼。
+ * 本周 AI 周刊轻暖纸卡 —— 浅暗统一使用 surfaceContainerLow + 1dp outlineVariant 细框,
+ * 保留专栏收尾区块感的同时融入纸墨留白。
  */
 @Composable
 private fun WeeklyBannerCard(
@@ -729,16 +647,7 @@ private fun WeeklyBannerCard(
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
-    val isDark = LocalAppDarkTheme.current
     val cardShape = MaterialTheme.shapes.small
-    val containerColor = if (isDark) cs.surfaceContainerHigh else cs.inverseSurface
-    val labelColor = if (isDark) cs.primary else cs.inversePrimary
-    val dateColor = if (isDark) {
-        cs.onSurfaceVariant
-    } else {
-        cs.inverseOnSurface.copy(alpha = AppAlpha.barOverlay)
-    }
-    val previewColor = if (isDark) cs.onSurface else cs.inverseOnSurface
     val preview = weekly.digest.ifBlank {
         weekly.sections.firstOrNull()?.title.orEmpty()
     }
@@ -747,12 +656,8 @@ private fun WeeklyBannerCard(
             .fillMaxWidth()
             .padding(start = TODAY_HORIZONTAL_PADDING, end = TODAY_HORIZONTAL_PADDING, top = 28.dp, bottom = 6.dp)
             .clip(cardShape)
-            .background(containerColor)
-            .then(
-                if (isDark) {
-                    Modifier.border(1.dp, cs.outline.copy(alpha = AppAlpha.badgeOutline), cardShape)
-                } else Modifier
-            )
+            .background(cs.surfaceContainerLow)
+            .border(1.dp, cs.outlineVariant, cardShape)
             .clickable(onClick = onClick)
             .padding(horizontal = 18.dp, vertical = 16.dp)
     ) {
@@ -767,7 +672,7 @@ private fun WeeklyBannerCard(
                     stringResource(R.string.weekly_issue_label, weekly.issueNo),
                 style = AppText.caption,
                 fontWeight = FontWeight.Bold,
-                color = labelColor,
+                color = cs.primary,
                 letterSpacing = TrackingWide,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -776,7 +681,7 @@ private fun WeeklyBannerCard(
             Text(
                 text = stringResource(R.string.weekly_entry_range, weekly.weekStart, weekly.weekEnd) + " ›",
                 style = AppText.caption,
-                color = dateColor,
+                color = cs.onSurfaceVariant,
                 maxLines = 1
             )
         }
@@ -786,7 +691,7 @@ private fun WeeklyBannerCard(
                 text = preview,
                 style = AppText.titleCompact,
                 fontWeight = FontWeight.SemiBold,
-                color = previewColor,
+                color = cs.onSurface,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )

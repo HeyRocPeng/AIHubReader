@@ -12,10 +12,6 @@
     <!-- Today tab Top10 section header -->
     <string name="today_focus_section">Today\'s Highlights</string>
     <!-- Today tab highlights reading progress & unread filter -->
-    <string name="today_focus_progress">Read %1$d/%2$d</string>
-    <string name="today_focus_unread_only">Unread</string>
-    <string name="today_focus_all_read_title">You\'re all caught up</string>
-    <string name="today_focus_show_all">Show all</string>
     <!-- Today tab per-source horizontal deck header & trailing link -->
     <string name="today_sources_section">Sources at a Glance</string>
     <plurals name="today_sources_all">
