@@ -43,5 +43,12 @@ class SettingsStoreTest {
         assertEquals("https://example.com/article", runBlocking { store.getLastClipboardUrl() })
         runBlocking { store.setLastClipboardUrl("   ") }
         assertEquals("https://example.com/article", runBlocking { store.getLastClipboardUrl() })
+
+        // 剪贴板上次已检时间戳:默认 0 → 写入正数持久化 → 忽略非正数写入
+        assertEquals(0L, runBlocking { store.getLastClipboardTimestamp() })
+        runBlocking { store.setLastClipboardTimestamp(1_700_000_000_000L) }
+        assertEquals(1_700_000_000_000L, runBlocking { store.getLastClipboardTimestamp() })
+        runBlocking { store.setLastClipboardTimestamp(0L) }
+        assertEquals(1_700_000_000_000L, runBlocking { store.getLastClipboardTimestamp() })
     }
 }

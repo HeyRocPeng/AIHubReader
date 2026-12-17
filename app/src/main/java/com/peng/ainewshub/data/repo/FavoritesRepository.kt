@@ -7,6 +7,7 @@ import com.peng.ainewshub.data.db.FavoriteGroupWithCount
 import com.peng.ainewshub.data.db.FavoriteTagCount
 import com.peng.ainewshub.data.db.FavoriteTagEntity
 import com.peng.ainewshub.data.net.WebTitleFilter
+import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.UUID
@@ -67,6 +68,18 @@ class FavoritesRepository(
 
     /** 观察某 URL 是否已收藏（WebView 星标状态）。 */
     fun observeByUrl(url: String): Flow<FavoriteEntity?> = dao.observeByUrl(url)
+
+    /** 判断某 URL 是否已在收藏中（忽略追踪参数差异，供剪贴板检测去重用）。 */
+    suspend fun contains(url: String): Boolean {
+        if (!isRecordable(url)) return false
+        val trimmed = url.trim()
+        if (dao.get(trimmed) != null) return true
+        val clean = cleanShareUrl(trimmed)
+        if (clean != trimmed && dao.get(clean) != null) return true
+        val host = hostOf(clean).ifEmpty { hostOf(trimmed) }
+        if (host.isEmpty()) return false
+        return dao.getUrlsByHost(host).any { cleanShareUrl(it) == clean }
+    }
 
     /**
      * 切换收藏状态。

@@ -58,7 +58,10 @@ private object OnboardingGate {
  * 按钮点击与下滑关闭([ModalBottomSheet] 的 onDismissRequest)都写回完成标记。
  */
 @Composable
-internal fun OnboardingHost(settingsStore: SettingsStore) {
+internal fun OnboardingHost(
+    settingsStore: SettingsStore,
+    onVisibilityChange: (Boolean) -> Unit = {}
+) {
     val scope = rememberCoroutineScope()
     var show by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -67,6 +70,9 @@ internal fun OnboardingHost(settingsStore: SettingsStore) {
         OnboardingGate.shouldCheck = false
         // 首帧默认值不可信,须读 DataStore 真值
         if (!settingsStore.onboardingDoneFlow.first()) show = true
+    }
+    LaunchedEffect(show) {
+        onVisibilityChange(show)
     }
     val dismiss: () -> Unit = {
         show = false

@@ -1,8 +1,6 @@
 package com.peng.ainewshub.ui.webview
 
 import android.annotation.SuppressLint
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -138,6 +136,7 @@ import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.copyToClipboard
+import com.peng.ainewshub.ui.components.setInternalClipboardText
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.components.shareText
 import com.peng.ainewshub.ui.theme.AppAlpha
@@ -491,11 +490,11 @@ fun WebViewScreen(
 
     fun toast(msg: String) = UiToasts.show(msg)
 
-    /** 复制到剪贴板并提示。 */
+    /** 复制到剪贴板并提示（打内部标记避免触发剪贴板自检）。 */
     fun copyText(text: String) {
-        val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        cm?.setPrimaryClip(ClipData.newPlainText("url", text))
-        toast(context.getString(R.string.webview_toast_copied))
+        if (setInternalClipboardText(context, "url", text)) {
+            toast(context.getString(R.string.webview_toast_copied))
+        }
     }
 
     /** 用系统浏览器打开。 */

@@ -101,6 +101,7 @@ import com.peng.ainewshub.data.prefs.ThemeMode
 import com.peng.ainewshub.widget.DailyCalendarWidgetUpdater
 import com.peng.ainewshub.widget.WidgetWebLaunch
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 
 /** 浅色系统栏 scrim(与 AndroidX enableEdgeToEdge 默认值一致)。ARGB 32 位带符号整数。 */
 
@@ -328,28 +329,42 @@ internal fun AiNewsHubApp(
         }
     }
 
-    // 剪贴板链接检测（设置页显式开启，默认关闭）：窗口获焦后检测一次，
-    // 同一 URL 仅提示一次（持久化到 DataStore，避免冷启动重复提示），已在稍后读队列中的链接自动跳过不打扰。
-    val clipboardLinkDetect by settingsStore.clipboardLinkDetectFlow
-        .collectAsStateWithLifecycle(initialValue = false)
+    // 剪贴板链接检测（设置页显式开启，默认关闭）：仅在冷启动或从后台切回前台获焦时触发一次。
+    // 先读 primaryClipDescription 元数据过滤非文本 / 本 App 自写 / 未变化时间戳（Android 12+ 零系统 Toast），
+    // 再用严格解析提取公网链接，并按归一化 URL 持久化去重、跳过当前正在阅读 / 已在稍后读 / 已收藏的链接。
+    var onboardingVisible by remember { mutableStateOf(false) }
     var lastDetectedClipboardUrl by remember { mutableStateOf<String?>(null) }
     var pendingClipboardLink by remember { mutableStateOf<SharedLink?>(null) }
-    LaunchedEffect(windowFocusTick, clipboardLinkDetect) {
-        if (!clipboardLinkDetect || windowFocusTick <= 0) return@LaunchedEffect
-        if (pendingSharedLink != null || pendingClipboardLink != null) return@LaunchedEffect
+    LaunchedEffect(windowFocusTick) {
+        if (windowFocusTick <= 0) return@LaunchedEffect
+        if (pendingSharedLink != null || pendingClipboardLink != null || onboardingVisible) return@LaunchedEffect
+        if (!settingsStore.clipboardLinkDetectFlow.first()) return@LaunchedEffect
+
         val cm = appContext.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return@LaunchedEffect
-        val text = runCatching {
-            cm.primaryClip?.getItemAt(0)?.coerceToText(appContext)?.toString()
-        }.getOrNull()
-        val link = extractSharedLink(text) ?: return@LaunchedEffect
-        if (link.url == lastDetectedClipboardUrl) return@LaunchedEffect
-        if (link.url == settingsStore.getLastClipboardUrl()) {
-            lastDetectedClipboardUrl = link.url
+        val meta = readClipboardMetadata(cm)
+        val persistedTs = settingsStore.getLastClipboardTimestamp()
+        if (!shouldReadClipboardPayload(meta, persistedTs)) return@LaunchedEffect
+
+        if (meta.timestamp > 0L) {
+            settingsStore.setLastClipboardTimestamp(meta.timestamp)
+        }
+
+        val text = readClipboardPlainText(cm)
+        val link = extractClipboardLink(text) ?: return@LaunchedEffect
+        val normalizedUrl = cleanShareUrl(link.url).ifBlank { link.url }
+        if (normalizedUrl == lastDetectedClipboardUrl) return@LaunchedEffect
+        val persistedUrl = settingsStore.getLastClipboardUrl()?.let { cleanShareUrl(it).ifBlank { it } }
+        if (normalizedUrl == persistedUrl) {
+            lastDetectedClipboardUrl = normalizedUrl
             return@LaunchedEffect
         }
-        lastDetectedClipboardUrl = link.url
-        settingsStore.setLastClipboardUrl(link.url)
-        if (readLaterRepo.contains(link.url)) {
+        lastDetectedClipboardUrl = normalizedUrl
+        settingsStore.setLastClipboardUrl(normalizedUrl)
+
+        val activeWebUrl = (nav.entries.lastOrNull()?.page as? Page.Web)?.url
+            ?.let { cleanShareUrl(it).ifBlank { it } }
+        if (activeWebUrl == normalizedUrl) return@LaunchedEffect
+        if (readLaterRepo.contains(normalizedUrl) || favoritesRepo.contains(normalizedUrl)) {
             return@LaunchedEffect
         }
         pendingClipboardLink = link
@@ -798,6 +813,30 @@ internal fun AiNewsHubApp(
                     }
                 }
 
+                // 剪贴板链接检测非模态轻提示浮条：浮于底部、不阻断浏览，8 秒未操作自动淡出。
+                val clipboardSavedMsg = stringResource(R.string.share_link_saved)
+                val clipboardAlreadySavedMsg = stringResource(R.string.share_link_already_saved)
+                val clipboardSourceLabel = stringResource(R.string.read_later_source_external)
+                ClipboardLinkBanner(
+                    link = if (pendingSharedLink == null) pendingClipboardLink else null,
+                    onOpen = { link ->
+                        pendingClipboardLink = null
+                        openUrl(link.url, link.title, clipboardSourceLabel)
+                    },
+                    onSave = { link ->
+                        pendingClipboardLink = null
+                        scope.launch {
+                            val added = readLaterRepo.add(link.url, link.title, clipboardSourceLabel)
+                            noticeState.show(
+                                if (added) clipboardSavedMsg else clipboardAlreadySavedMsg,
+                                BATCH_NOTICE_DURATION_MS
+                            )
+                        }
+                    },
+                    onDismiss = { pendingClipboardLink = null },
+                    modifier = Modifier.align(Alignment.BottomCenter)
+                )
+
                 // 全局轻提示胶囊宿主:「已是最新批次」/ 离线兜底 / UiToasts 都从这里浮现，
                 // 内部通过独立顶层无焦点窗口渲染，确保悬浮于页面与各类对话框/弹层之上。
                 NoticePillHost(state = noticeState)
@@ -824,31 +863,24 @@ internal fun AiNewsHubApp(
                     },
                     onCopyLink = {
                         quickActionItem = null
-                        copyToClipboard(appContext, cleanShareUrl(item.url))
-                        UiToasts.show(copiedMsg)
+                        copyToClipboard(appContext, cleanShareUrl(item.url), copiedMsg)
                     }
                 )
             }
 
-            // 外部链接分享 / 剪贴板检测确认弹窗:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。
-            val activeLink = pendingSharedLink ?: pendingClipboardLink
-            val isFromShare = pendingSharedLink != null
-            activeLink?.let { link ->
+            // 外部链接分享确认弹窗（仅服务系统 ACTION_SEND 主动分享）:挂在 AiNewsHubTheme 内以继承当前浅/深色主题。
+            pendingSharedLink?.let { link ->
                 val savedMsg = stringResource(R.string.share_link_saved)
                 val alreadySavedMsg = stringResource(R.string.share_link_already_saved)
                 val externalSourceLabel = stringResource(R.string.read_later_source_external)
-                val dismissActiveLink = {
-                    if (isFromShare) onPendingSharedLinkDismissed()
-                    else pendingClipboardLink = null
-                }
                 SharedLinkConfirmDialog(
                     link = link,
                     onOpen = {
-                        dismissActiveLink()
+                        onPendingSharedLinkDismissed()
                         openUrl(link.url, link.title, externalSourceLabel)
                     },
                     onSave = {
-                        dismissActiveLink()
+                        onPendingSharedLinkDismissed()
                         scope.launch {
                             val added = readLaterRepo.add(link.url, link.title, externalSourceLabel)
                             noticeState.show(
@@ -857,7 +889,7 @@ internal fun AiNewsHubApp(
                             )
                         }
                     },
-                    onDismiss = dismissActiveLink
+                    onDismiss = onPendingSharedLinkDismissed
                 )
             }
 
@@ -866,7 +898,10 @@ internal fun AiNewsHubApp(
             // 放主题外深色模式会退化成默认浅色。
             // (冷启动新数据弹窗 NewDataPrompt 已随 v1.4.0 日刊化移除:每日通知 +
             //  首屏 Hero 已覆盖其职能,冷启动不再叠加第二张 sheet。)
-            OnboardingHost(settingsStore = settingsStore)
+            OnboardingHost(
+                settingsStore = settingsStore,
+                onVisibilityChange = { onboardingVisible = it }
+            )
 
             // 远程配置同步(app_config.json → 批次时刻表):无 UI,每次进程启动
             // 拉一次并应用到 PipelineSchedule,失败静默回退内置默认表

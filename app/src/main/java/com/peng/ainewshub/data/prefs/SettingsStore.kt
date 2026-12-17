@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -94,7 +95,7 @@ class SettingsStore(context: Context) {
         dataStore.edit { it[KEY_CLIPBOARD_LINK_DETECT] = enabled }
     }
 
-    /** 上次已提示/已跳过的剪贴板链接（持久化，冷启动后不重复弹窗）。 */
+    /** 上次已提示/已跳过的剪贴板链接（持久化归一化 URL，冷启动后不重复提示）。 */
     suspend fun getLastClipboardUrl(): String? =
         dataStore.data.first()[KEY_LAST_CLIPBOARD_URL]
 
@@ -102,6 +103,15 @@ class SettingsStore(context: Context) {
         val trimmed = url.trim()
         if (trimmed.isEmpty()) return
         dataStore.edit { it[KEY_LAST_CLIPBOARD_URL] = trimmed }
+    }
+
+    /** 上次已检查的剪贴板时间戳（API 26+ `ClipDescription.timestamp`，避免同一剪贴板反复触发系统读取提示）。 */
+    suspend fun getLastClipboardTimestamp(): Long =
+        dataStore.data.first()[KEY_LAST_CLIPBOARD_TIMESTAMP] ?: 0L
+
+    suspend fun setLastClipboardTimestamp(timestamp: Long) {
+        if (timestamp <= 0L) return
+        dataStore.edit { it[KEY_LAST_CLIPBOARD_TIMESTAMP] = timestamp }
     }
 
     // ===== 搜索历史 =====
@@ -255,6 +265,7 @@ class SettingsStore(context: Context) {
         val KEY_ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
         val KEY_CLIPBOARD_LINK_DETECT = booleanPreferencesKey("clipboard_link_detect")
         val KEY_LAST_CLIPBOARD_URL = stringPreferencesKey("last_clipboard_url")
+        val KEY_LAST_CLIPBOARD_TIMESTAMP = longPreferencesKey("last_clipboard_timestamp")
         val KEY_AUTO_READER_HOSTS = stringSetPreferencesKey("auto_reader_hosts")
         const val MAX_SEARCH_HISTORY = 10
         const val MAX_AUTO_READER_HOSTS = 200

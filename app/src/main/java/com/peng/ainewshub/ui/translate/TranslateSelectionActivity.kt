@@ -1,7 +1,5 @@
 package com.peng.ainewshub.ui.translate
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Intent
 import android.os.Bundle
 import android.widget.Toast
@@ -22,6 +20,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import com.peng.ainewshub.ui.components.AppBottomSheet
+import com.peng.ainewshub.ui.components.setInternalClipboardText
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -246,9 +245,9 @@ private fun SuccessContent(original: String, translated: String) {
     }
     OutlinedButton(
         onClick = {
-            val cm = context.getSystemService(ClipboardManager::class.java)
-            cm?.setPrimaryClip(ClipData.newPlainText("translation", translated))
-            Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+            if (setInternalClipboardText(context, "translation", translated)) {
+                Toast.makeText(context, copiedToast, Toast.LENGTH_SHORT).show()
+            }
         },
         modifier = Modifier.padding(top = 14.dp)
     ) {

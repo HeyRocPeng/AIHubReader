@@ -1,5 +1,7 @@
 package com.peng.ainewshub.ui.more
 
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.annotation.StringRes
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -67,6 +69,7 @@ import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.shareText
+import com.peng.ainewshub.ui.nav.readClipboardMetadata
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.data.prefs.SettingsStore
 
@@ -253,6 +256,18 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     containerColor = cardColor
                 ) {
+                    val toggleClipboardDetect: (Boolean) -> Unit = { enabled ->
+                        scope.launch {
+                            // 开启开关时先记下当前剪贴板时间戳为基线（仅读元数据，零系统 Toast），
+                            // 避免设置页原地弹出或下次切回时弹出开启前已存在的旧链接。
+                            if (enabled) {
+                                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                val ts = cm?.let { readClipboardMetadata(it).timestamp } ?: 0L
+                                if (ts > 0L) settingsStore.setLastClipboardTimestamp(ts)
+                            }
+                            settingsStore.setClipboardLinkDetect(enabled)
+                        }
+                    }
                     SettingsRow(
                         title = stringResource(R.string.settings_clipboard_detect_title),
                         subtitle = stringResource(R.string.settings_clipboard_detect_subtitle),
@@ -260,14 +275,10 @@ fun SettingsScreen(
                         trailing = {
                             Switch(
                                 checked = clipboardLinkDetect,
-                                onCheckedChange = { enabled ->
-                                    scope.launch { settingsStore.setClipboardLinkDetect(enabled) }
-                                }
+                                onCheckedChange = toggleClipboardDetect
                             )
                         },
-                        onClick = {
-                            scope.launch { settingsStore.setClipboardLinkDetect(!clipboardLinkDetect) }
-                        }
+                        onClick = { toggleClipboardDetect(!clipboardLinkDetect) }
                     )
                 }
             }

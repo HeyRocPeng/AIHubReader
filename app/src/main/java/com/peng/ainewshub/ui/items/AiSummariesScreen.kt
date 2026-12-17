@@ -1,7 +1,5 @@
 package com.peng.ainewshub.ui.items
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -77,6 +75,7 @@ import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.setInternalClipboardText
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
@@ -161,9 +160,9 @@ fun AiSummariesScreen(
                     summary = s,
                     isEnglish = entity.lang.startsWith("en")
                 )
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                cm?.setPrimaryClip(ClipData.newPlainText("ai_summary", text))
-                UiToasts.show(context.getString(R.string.common_copied))
+                if (setInternalClipboardText(context, "ai_summary", text)) {
+                    UiToasts.show(context.getString(R.string.common_copied))
+                }
             },
             onOpenOriginal = {
                 activeEntity = null

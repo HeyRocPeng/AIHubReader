@@ -58,8 +58,15 @@ class MainActivity : ComponentActivity() {
     /** 待消费的桌面小组件回根页请求(点击日期区 / 展开全部)。 */
     private var pendingWidgetOpenToday by mutableStateOf(false)
 
-    /** 窗口获得焦点计数：用于驱动可选的「回到前台检测剪贴板链接」（Android 10+ 须窗口获焦后才可读剪贴板）。 */
+    /**
+     * 前台回切获焦计数：仅在冷启动首次或经历 `onStop → onStart` 从后台返回前台且窗口获焦时递增，
+     * 用于驱动可选的「剪贴板链接检测」（Android 10+ 须窗口获焦后才可读剪贴板；App 内关闭弹层 /
+     * 下拉通知栏不经过 onStop，不会误触发）。
+     */
     private var windowFocusTick by mutableIntStateOf(0)
+
+    /** 是否待在下次窗口获焦时执行一次前台剪贴板检测（冷启动首次或 onStop 后置 true）。 */
+    private var pendingClipboardCheck = false
 
     /** 应用内语言(设置页「语言」):非「跟随系统」时按用户选择包裹配置。 */
     override fun attachBaseContext(newBase: android.content.Context) {
@@ -71,6 +78,7 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         // 冷启动外部入口:仅在全新启动时消费,避免旋转重建后重复触发
         if (savedInstanceState == null) {
+            pendingClipboardCheck = true
             if (intent.getBooleanExtra(EXTRA_OPEN_AI_SERVICE, false)) {
                 openAiServiceRequest = true
             }
@@ -96,10 +104,17 @@ class MainActivity : ComponentActivity() {
         }
     }
 
-    /** 窗口获焦时递增计数，供启用了「剪贴板链接检测」的用户在前台触发检测。 */
+    /** 真正退到后台不可见时打标，待下次回到前台并获焦时触发一次剪贴板检测。 */
+    override fun onStop() {
+        super.onStop()
+        pendingClipboardCheck = true
+    }
+
+    /** 窗口获焦时仅消费一次来自冷启动或后台回切的检测请求，避免 App 内关弹窗误触发。 */
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
+        if (hasFocus && pendingClipboardCheck) {
+            pendingClipboardCheck = false
             windowFocusTick++
         }
     }

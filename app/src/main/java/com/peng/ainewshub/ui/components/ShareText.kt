@@ -4,8 +4,15 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
+import android.os.PersistableBundle
 import com.peng.ainewshub.R
 import com.peng.ainewshub.ui.UiToasts
+
+/**
+ * 剪贴板内部写入标记：附加在 [ClipData.getDescription] 的 extras 中，
+ * 供前台剪贴板链接检测在读取正文前识别「本 App 自身复制」并静默跳过（零系统隐私 Toast）。
+ */
+internal const val EXTRA_INTERNAL_CLIPBOARD = "com.peng.ainewshub.extra.INTERNAL_CLIPBOARD"
 
 /**
  * 文本分享与复制的通用出口 —— 诊断报告(设置页)与 WebView 页分享共用。
@@ -23,9 +30,28 @@ internal fun shareText(context: Context, title: String, text: String) {
     context.startActivity(Intent.createChooser(intent, context.getString(R.string.common_share)))
 }
 
-/** 复制到系统剪贴板并 toast 回执;无剪贴板服务(极端 ROM 场景)静默跳过。 */
-internal fun copyToClipboard(context: Context, text: String) {
-    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return
-    cm.setPrimaryClip(ClipData.newPlainText("text", text))
-    UiToasts.show(context.getString(R.string.common_copied))
+/** 写入系统剪贴板并打上本 App 内部标记；无剪贴板服务（极端 ROM 场景）返回 false。 */
+internal fun setInternalClipboardText(
+    context: Context,
+    label: String,
+    text: String
+): Boolean {
+    val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager ?: return false
+    val clip = ClipData.newPlainText(label, text).apply {
+        description.extras = PersistableBundle().apply {
+            putBoolean(EXTRA_INTERNAL_CLIPBOARD, true)
+        }
+    }
+    cm.setPrimaryClip(clip)
+    return true
+}
+
+/** 复制到系统剪贴板并 toast 回执；无剪贴板服务（极端 ROM 场景）静默跳过。 */
+internal fun copyToClipboard(
+    context: Context,
+    text: String,
+    toastMessage: String? = context.getString(R.string.common_copied)
+) {
+    if (!setInternalClipboardText(context, "text", text)) return
+    toastMessage?.let(UiToasts::show)
 }
