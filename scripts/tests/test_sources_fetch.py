@@ -350,3 +350,47 @@ def test_producthunt_剥离utm参数并保留其他查询键(requests_mock, monk
     assert len(items) == 1
     assert items[0]["url"] == "https://www.producthunt.com/products/demo"
     assert items[0]["website"] == "https://demo.ai/?ref=ph"
+
+
+def test_stormzhang_item_time清洗与overview日期提取():
+    from sources import stormzhang_ai as sz
+    dirty = "发布 2026-12-16 19:00首次发现 2026-12-17 08:00抓取 2026-12-17 08:00"
+    assert sz._parse_item_time(dirty) == "2026-12-16 19:00"
+    assert sz._parse_item_time("首次发现 2026-12-17 08:00抓取 2026-12-17 08:00") == "2026-12-17 08:00"
+    # 兼容历史脏串快照做 overview_fields 时效过滤
+    fields = sz.overview_fields(
+        {"summary": "测试新闻", "url": "https://x", "source": "X", "english": "en", "time": dirty},
+        "2026-12-17",
+    )
+    assert fields[4] == "2026-12-16"
+
+
+def test_ai_labs_跨子源同标题去重与空category不拼尾随点(monkeypatch):
+    from datetime import datetime
+    from common import BEIJING_TZ
+    from sources import ai_labs
+    fixed_now = datetime(2026, 12, 17, 8, 0, tzinfo=BEIJING_TZ)
+    monkeypatch.setattr(ai_labs, "now_cst", lambda: fixed_now)
+    # 模拟 DeepMind RSS 与 Google AI RSS 同篇文章不同 slug
+    sub1 = lambda: [{
+        "title": "Gemini Titanium launch",
+        "url": "https://deepmind.google/blog/gemini-titanium-a/",
+        "summary": "s1", "vendor": "Google", "category": "DeepMind", "publishedAt": "2026-12-16",
+    }]
+    sub2 = lambda: [{
+        "title": "Gemini  Titanium   Launch",
+        "url": "https://blog.google/technology/ai/gemini-titanium-b/",
+        "summary": "s2", "vendor": "Google", "category": "AI", "publishedAt": "2026-12-16",
+    }]
+    monkeypatch.setattr(ai_labs, "_SUB_SOURCES", [("Google DeepMind", sub1), ("Google AI", sub2)])
+    items, _ = ai_labs.fetch_ai_labs()
+    assert len(items) == 1
+    assert items[0]["url"] == "https://deepmind.google/blog/gemini-titanium-a/"
+
+    # 空 category 不拼尾随 " · "
+    fields = ai_labs.overview_fields(
+        {"title": "OpenAI update", "url": "https://openai.com/u", "vendor": "OpenAI",
+         "category": "", "summary": "s", "publishedAt": "2026-12-16"},
+        "2026-12-17",
+    )
+    assert fields[2] == "厂商 OpenAI"

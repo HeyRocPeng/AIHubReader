@@ -174,24 +174,32 @@ def _load_prev_week_seen(repo_dir, monday):
                 continue
             url = str_field(it, "url")
             title = str_field(it, "title")
+            raw_title = str_field(it, "rawTitle")
             source = str_field(it, "source")
             if url:
                 urls.add(url)
             if title:
                 exact_titles.add(title)
-                toks = overview_summary._tokenize_title(title)
+            if raw_title:
+                exact_titles.add(raw_title)
+            match_title = overview_summary._match_title(it)
+            if match_title:
+                toks = overview_summary._tokenize_title(match_title)
                 if toks:
                     title_tokens.append((source, toks))
     return urls, exact_titles, title_tokens
 
 
 def _is_seen_in_prev_week(entry, prev_urls, prev_exact_titles, prev_title_tokens):
-    """判定条目是否已在上期周刊出现(同 URL / 同标题 / 跨源同事件标题)。"""
-    if entry["url"] in prev_urls or entry["title"] in prev_exact_titles:
+    """判定条目是否已在上期周刊出现(同 URL / 同标题 / 跨源同事件标题,优先 rawTitle)。"""
+    raw_title = entry.get("rawTitle") or ""
+    if (entry["url"] in prev_urls
+            or entry["title"] in prev_exact_titles
+            or (raw_title and raw_title in prev_exact_titles)):
         return True
     if not prev_title_tokens:
         return False
-    toks = overview_summary._tokenize_title(entry["title"])
+    toks = overview_summary._tokenize_title(overview_summary._match_title(entry))
     if not toks:
         return False
     source = entry["source"]
@@ -262,6 +270,7 @@ def _load_week_input(repo_dir, monday, sunday):
             title = str_field(o, "title")
             if not url or not title:
                 continue
+            raw_title = str_field(o, "rawTitle")
             source = str_field(o, "source")
             breaking = bool(o.get("breaking"))
             breaking_reason = str_field(o, "breakingReason")
@@ -270,6 +279,7 @@ def _load_week_input(repo_dir, monday, sunday):
                 entry = {
                     "url": url,
                     "title": title,
+                    "rawTitle": raw_title,
                     "source": source,
                     "date": day,
                     "metrics": str_field(o, "metrics"),
@@ -284,6 +294,8 @@ def _load_week_input(repo_dir, monday, sunday):
                 pool_by_url[url] = entry
                 pool.append(entry)
             else:
+                if raw_title and not entry["rawTitle"]:
+                    entry["rawTitle"] = raw_title
                 entry["_dates"].add(day)
                 entry["daysSeen"] = len(entry["_dates"])
                 entry["date"] = day  # 取最近出现日
@@ -310,7 +322,7 @@ def _load_week_input(repo_dir, monday, sunday):
     deduped_pool = []
     deduped_tokens = []  # [(source, tokens, entry)]
     for entry in pool:
-        toks = overview_summary._tokenize_title(entry["title"])
+        toks = overview_summary._tokenize_title(overview_summary._match_title(entry))
         merged_into = None
         if toks:
             for prev_src, prev_toks, prev_entry in deduped_tokens:
@@ -560,10 +572,10 @@ def _validate_and_build(ai_data, week_input, now):
                 continue  # 编造/改造/重复引用:逐条丢弃
             origin = pool_by_url[url]
             if not overview_summary._title_not_duplicate(
-                    origin["title"], sec_titles, origin["source"]):
+                    overview_summary._match_title(origin), sec_titles, origin["source"]):
                 continue  # 跨源同事件重复:逐条丢弃
             sec_urls.add(url)
-            items.append({
+            item_out = {
                 "title": origin["title"],
                 "url": origin["url"],
                 "source": origin["source"],
@@ -572,7 +584,10 @@ def _validate_and_build(ai_data, week_input, now):
                 "comment": origin["comment"],
                 "breaking": origin["breaking"],
                 "daysSeen": origin["daysSeen"],
-            })
+            }
+            if origin.get("rawTitle") and origin["rawTitle"] != origin["title"]:
+                item_out["rawTitle"] = origin["rawTitle"]
+            items.append(item_out)
         if len(items) < ITEMS_PER_SECTION_MIN:
             continue  # 板块塌了:整板块丢弃,不污染全局去重集合
         used_urls.update(sec_urls)

@@ -61,7 +61,7 @@ from datetime import datetime, timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from common import SOURCE_KEYS, BEIJING_TZ, now_cst
+from common import SOURCE_KEYS, BEIJING_TZ, now_cst, beijing_date_key_of_en_date
 from common import str_field as _s
 from sources import SOURCE_MODULES
 
@@ -76,7 +76,8 @@ CLOUD_WORDS = 60            # 词云候选词数(独立文件 trends_cloud.json,
 MIN_TOTAL = 3               # 窗口期总命中下限
 MIN_DAYS_ACTIVE = 2         # 窗口期活跃天数下限(有命中即算活跃)
 MAX_ITEMS_PER_KEYWORD = 3   # 每词代表条目上限
-REFINE_POOL_SIZE = 25       # AI 精修候选池大小(按分值序,宽口径不过护栏)
+REFINE_POOL_SIZE = 40       # AI 精修候选池大小(按分值序,宽口径不过护栏)
+REFINE_POOL_MIN_GUARDED = 25  # 候选池至少保留的非自由 unigram 席位(防普通词挤出真实实体)
 POOL_ITEM_SAMPLES = 6       # 候选池每词代表条目数(给合并重选留原料,比终榜宽裕)
 MOMENTUM_CAP = 2.5          # 动量比封顶(防前 3 日基数小时单日尖峰爆表)
 TREND_FLAT_RATIO = 0.15     # trend 容差带比例:|近3日-前3日| <= max(1, 前3日×此值) 算 flat
@@ -139,6 +140,11 @@ STOPWORDS = {
     # every / access)
     "joint", "statement", "public", "servants", "near", "pass", "single",
     "benchmarking", "general", "merger", "every", "access",
+    # 候选池四期噪声(2026-12 审计实锤:普通动词/形容词/泛称占满候选池挤出实体词;
+    # 保留 work 作单测自由 unigram 夹具,由 _is_free_unigram 与保底席位约束)
+    "evolving", "production", "free", "scientists", "works", "edit",
+    "built", "build", "team", "teams", "studio", "developers", "developer",
+    "help", "helps", "helping", "better", "faster", "full", "runs", "running",
 }
 
 # AI 领域实体别名表:canonical key → (display, 变体集合)。
@@ -365,10 +371,16 @@ def _momentum_score(hits, canon=""):
 
 
 def _item_is_ancient(item, stale_floor):
-    """条目自带的 publishedAt 是否早于 stale_floor(拦 HF 跨年老论文天天凑数)。"""
+    """条目自带的发布日期是否早于 stale_floor(拦 HF 跨年老论文天天凑数)。
+
+    同时兼容 ISO publishedAt("YYYY-MM-DD...") 与 HF Papers 的英文 published("Dec 28, 2024")。
+    """
     if not stale_floor or not isinstance(item, dict):
         return False
     pub = str(item.get("publishedAt") or "").strip()[:10]
+    if not (len(pub) == 10 and pub[4] == "-" and pub[7] == "-"):
+        raw_en = str(item.get("published") or "").strip()
+        pub = beijing_date_key_of_en_date(raw_en) if raw_en else ""
     return len(pub) == 10 and pub[4] == "-" and pub[7] == "-" and pub < stale_floor
 
 
@@ -522,10 +534,22 @@ def generate_trends(repo_dir, now=None):
             "items": _select_items(cands, item_cap),
         }
 
-    # 候选池:按分值序取宽口径 top,不过自由 unigram 护栏(让 AI 看得到
-    # memory/codex 这类可能值得捞回的词)
-    pool = [_entry(canon, POOL_ITEM_SAMPLES)
-            for _, _, canon in qualified[:REFINE_POOL_SIZE]]
+    # 候选池:按分值序取宽口径 top REFINE_POOL_SIZE,并保证至少 REFINE_POOL_MIN_GUARDED
+    # 个席位留给非自由 unigram(别名实体 / 自由 bigram),防止高频普通英文词把真实实体挤出池
+    top_slice = list(qualified[:REFINE_POOL_SIZE])
+    guarded_in_top = sum(1 for _, _, c in top_slice if not _is_free_unigram(c))
+    if guarded_in_top < REFINE_POOL_MIN_GUARDED and len(qualified) > REFINE_POOL_SIZE:
+        need = REFINE_POOL_MIN_GUARDED - guarded_in_top
+        extra_guarded = [x for x in qualified[REFINE_POOL_SIZE:]
+                         if not _is_free_unigram(x[2])][:need]
+        if extra_guarded:
+            # 从 top_slice 尾部替换自由 unigram,保持候选池总数不超过 REFINE_POOL_SIZE
+            replace_idx = [i for i in range(len(top_slice) - 1, -1, -1)
+                           if _is_free_unigram(top_slice[i][2])][:len(extra_guarded)]
+            for idx, item_q in zip(replace_idx, extra_guarded):
+                top_slice[idx] = item_q
+            top_slice.sort(key=lambda x: (-x[0], -x[1], x[2]))
+    pool = [_entry(canon, POOL_ITEM_SAMPLES) for _, _, canon in top_slice]
 
     # 统计回退榜:自由 unigram 不直接入榜,但按分值序补位到满 TOP_KEYWORDS
     # (榜单长度恒定,避免 AI/统计产出 6-10 个浮动让用户以为缺数据)
@@ -594,7 +618,7 @@ def _refine_user_prompt(pool, prev_keywords=None):
         + anchor_block
         + "\n\n要求:\n"
           "1. 从候选中选出 10 个最终热词(候选确实不足时可少选),优先突出近期有上升势头(trend=up)的具体新模型、新工具与新技术事件,不要让常青大厂名或泛概念(如 Agent/开源/OpenAI/Google/Anthropic)占满榜单(纯公司或泛生态词全榜最多 3~4 个);\n"
-          "2. 语义相同、同属一个话题或同一厂商及其主打产品(如 Anthropic 与 Claude、OpenAI 与 ChatGPT 无各自独立热点时)合并为一个词条:主词放 term,被合并词列进 absorb;\n"
+          "2. 语义相同、同属一个话题或同一厂商及其主打产品(如 Anthropic 与 Claude、OpenAI 与 ChatGPT 无各自独立热点时)合并为一个词条:主词放 term,被合并词列进 absorb;严禁把宽泛的高频通用词(如 voice/memory/video/search)吸收进刚发布的新产品/新模型专名(如把 voice 并入 skydive);\n"
           "3. 剔除泛词:形容词/动词/无区分度的常用词不要入选;\n"
           "4. 每个入选词给 display:行业惯用名,不超过 16 个字符;命名风格保持稳定——品牌/模型/产品名保留英文(如 Claude/OpenAI/MiniMax/Cursor),通用技术概念统一用中文(如记忆机制/视频生成/后量子密码/3D 重建),不要输出裸英文 Memory/Video/3D;\n"
           '5. 只输出 JSON 对象:{"selected": [{"term": "...", "display": "...", '
@@ -706,16 +730,24 @@ def refine_keywords_with_ai(trends, pool, prev_keywords=None):
                 raise RuntimeError(f"display 非法:{display!r}")
             if not isinstance(absorb, list):
                 raise RuntimeError("absorb 非数组")
+            main_entry = pool_by_term[term]
             absorbed = []
             for a in absorb:
                 if (not isinstance(a, str) or a not in pool_by_term
                         or a in used or a in selected_terms):
                     skipped_absorbs.append(a)
                     continue
-                absorbed.append(pool_by_term[a])
+                other_entry = pool_by_term[a]
+                # 量级/活跃天数防吞并护栏:禁止把持续多天的高频通用词(如 14 天 45 次的 voice)
+                # 吸收进刚出现几天的新专名(如 2 天 8 次的 skydive),否则会伪造 14 天历史曲线
+                if (other_entry["total"] > main_entry["total"] * 2
+                        and other_entry["daysActive"] >= main_entry["daysActive"] + 3):
+                    skipped_absorbs.append(f"{term}<-{a}(量级倒挂)")
+                    continue
+                absorbed.append(other_entry)
                 used.add(a)
             used.add(term)
-            entries.append(_merge_pool_entries(pool_by_term[term], absorbed, display))
+            entries.append(_merge_pool_entries(main_entry, absorbed, display))
         if skipped_absorbs:
             print(f"[TRENDS] AI 精修跳过无效/重复 absorb 词条:{skipped_absorbs}",
                   file=sys.stderr)

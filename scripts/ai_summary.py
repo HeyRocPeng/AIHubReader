@@ -61,11 +61,12 @@ import os
 import re
 import sys
 import time
+from datetime import timedelta
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import ai_client
-from common import SOURCE_KEYS
+from common import SOURCE_KEYS, now_cst, beijing_date_key_of_en_date
 from sources import SOURCE_META, SOURCE_MODULES
 
 
@@ -100,6 +101,10 @@ SOURCE_TOP_N = {k: m["top_n"] for k, m in SOURCE_META.items()}
 # v2 = 2026-09-30 防幻觉与答案前置规则(借鉴 AIHOT);v1 = titleEcho 轮的隐式版本。
 PROMPT_VERSION = 6
 MAX_SUMMARY_ITEMS = 10  # 分源摘要输出条数硬上限(防模型偶发返回 14-15 条撑爆卡片区)
+# 切片前需做新鲜度过滤的源:HF Papers 与 Rundown 首页常驻老论文/旧刊,不过滤会导致
+# ai_summary_v2 连续 6~7 天复读同一批旧文;过滤后全空则回退原列表(防休刊期空摘要)。
+FRESH_FILTER_SOURCES = {"huggingface-papers", "rundown-ai"}
+FRESH_WINDOW_DAYS = 7
 
 # 摘要继承的快照年龄上限(分钟):上一期快照 fetched_at_ms 距本次运行超过它即不继承。
 # 指纹刻意不含指标,而 desc 常引用「今日新增 star」「得分」这类随时段涨落的数字,
@@ -178,6 +183,10 @@ _META_TAIL = re.compile(r"(?:但|不过|然而|却|而|只是)\s*" + _META_SUBJE
 _META_TOPIC = re.compile(
     r"(?:内容|细节|信息|范围|原因|时间|方式|数据|价格|功能|情况|背景|参数|口径|安排)"
     r"(?:输入|标题|原文|简介|摘要)(?:中|里)?(?:均|也)?" + _META_NEG)
+# 倒装否定:「未在标题中说明」「未在原文里披露」—— 否定词在素材主语之前
+_META_UNSTATED = re.compile(
+    _META_NEG + r"在" + _META_SUBJECT
+    + r"(?:中|里)?(?:说明|提及|披露|给出|列出|展示|写明|透露|提供)")
 _META_PAREN = re.compile(r"[（(][^（）()]*?" + _META_SUBJECT + r"[^（）()]*?[）)]")
 _CLAUSE_END = "。！？!?"
 _LEAD_CONNECTOR = re.compile(r"^\s*(?:但|不过|然而|却|而|只是)\s*")
@@ -201,7 +210,8 @@ def strip_meta_sentences(desc):
             if not clause:
                 continue
             bare = _META_PAREN.sub("", clause)
-            if _META_CLAUSE.search(bare) or _META_TOPIC.search(bare):
+            if (_META_CLAUSE.search(bare) or _META_TOPIC.search(bare)
+                    or _META_UNSTATED.search(bare)):
                 dropped_prev = True
                 continue
             tail = _META_TAIL.search(bare)
@@ -699,7 +709,40 @@ def _clean_entries(parsed, source, sliced, stats=None):
     return cleaned[:MAX_SUMMARY_ITEMS], echo_present, echo_drop
 
 
-def summarize_source(source, items, stats=None):
+def _item_fresh_date(source, item):
+    """提取条目的 YYYY-MM-DD 发布日期(仅 FRESH_FILTER_SOURCES 用;缺失返回空串)。"""
+    if not isinstance(item, dict):
+        return ""
+    if source == "huggingface-papers":
+        raw = str(item.get("published") or "").strip()
+        return beijing_date_key_of_en_date(raw) if raw else ""
+    if source == "rundown-ai":
+        pub = str(item.get("publishedAt") or "").strip()[:10]
+        if len(pub) == 10 and pub[4] == "-" and pub[7] == "-":
+            return pub
+    return ""
+
+
+def _filter_fresh_items(source, items, now=None):
+    """对 HF Papers / Rundown 在摘要切片前做 7 天新鲜度过滤(全空时回退原列表)。"""
+    if source not in FRESH_FILTER_SOURCES or not isinstance(items, list) or not items:
+        return items
+    ref_now = now or now_cst()
+    floor_date = (ref_now.date() - timedelta(days=FRESH_WINDOW_DAYS)).isoformat()
+    fresh = []
+    for o in items:
+        d = _item_fresh_date(source, o)
+        if not d or d >= floor_date:
+            fresh.append(o)
+    if fresh:
+        dropped = len(items) - len(fresh)
+        if dropped > 0:
+            print(f"[AI]   {source:<20} 摘要新鲜度过滤:滤除 {dropped}/{len(items)} 条早于 {floor_date} 的旧条目")
+        return fresh
+    return items
+
+
+def summarize_source(source, items, stats=None, now=None):
     """
     给某源的本次 items 生成中文 AI 摘要。返回 list[dict](每项含 title + desc + url),失败返回 None。
 
@@ -729,7 +772,9 @@ def summarize_source(source, items, stats=None):
         return None
 
     # 切片统一在这里做(口径 = 喂给 AI 的 [N] 编号下标),builder 不再自行 [:N]
-    sliced = items[:SOURCE_TOP_N.get(source, 15)]
+    # HF Papers / Rundown 先过 7 天新鲜度过滤,消除老论文/旧刊连续多日复读
+    pool_items = _filter_fresh_items(source, items, now=now)
+    sliced = pool_items[:SOURCE_TOP_N.get(source, 15)]
 
     base_url = os.getenv(ENV_BASE_URL)
     model = os.getenv(ENV_MODEL)

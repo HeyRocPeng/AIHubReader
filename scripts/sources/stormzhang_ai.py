@@ -14,6 +14,29 @@ from .httpio import fetch_text
 # ===== 数据源 4:stormzhang AI 资讯 =====
 
 SZ_TITLE_DATE_RE = re.compile(r"\d{4}\.\d{2}\.\d{2}")
+SZ_PUBLISH_TIME_RE = re.compile(r"发布\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)")
+SZ_FIRST_SEEN_TIME_RE = re.compile(r"首次发现\s*(\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?)")
+SZ_ANY_TIME_RE = re.compile(r"\d{4}-\d{2}-\d{2}(?:\s+\d{2}:\d{2})?")
+SZ_DATE_KEY_RE = re.compile(r"\d{4}-\d{2}-\d{2}")
+
+
+def _parse_item_time(raw):
+    """清洗 .item-time 文本:优先取「发布」时间,回退「首次发现」或首个 YYYY-MM-DD[ HH:MM]。
+
+    上游页面改版后 .item-time 会拼出多段时间戳(如「发布 2026-12-16 19:00首次发现 2026-12-17 08:00抓取 ...」),
+    直接落盘会导致 App 列表单行挤爆且 overview 时效过滤失效。
+    """
+    text = (raw or "").strip()
+    if not text:
+        return ""
+    for pat in (SZ_PUBLISH_TIME_RE, SZ_FIRST_SEEN_TIME_RE):
+        m = pat.search(text)
+        if m:
+            return re.sub(r"\s+", " ", m.group(1)).strip()
+    m = SZ_ANY_TIME_RE.search(text)
+    if m:
+        return re.sub(r"\s+", " ", m.group(0)).strip()
+    return text
 
 
 def fetch_stormzhang_ai():
@@ -52,7 +75,7 @@ def fetch_stormzhang_ai():
         badge_el = el.select_one(".badge")
         source = badge_el.get_text(strip=True) if badge_el else ""
         time_el = el.select_one(".item-time")
-        tval = time_el.get_text(strip=True) if time_el else ""
+        tval = _parse_item_time(time_el.get_text(" ", strip=True) if time_el else "")
         items.append({
             "rank": rank,
             "url": url,
@@ -107,15 +130,16 @@ from common import str_field  # noqa: E402(适配段自含 import)
 def overview_fields(o, fallback_date_key):
     """总览输入行字段:(title, url, metrics, blurb, date_key)。
 
-    time 形如 "2026-07-15 20:00"(北京时间无时区),直接取前 10 字符(yyyy-MM-dd)。
+    time 经 _parse_item_time 清洗后优先取「发布」日期,兼容历史脏串快照。
     """
-    t = str_field(o, "time")
+    t = _parse_item_time(str_field(o, "time"))
+    m = SZ_DATE_KEY_RE.search(t)
     return (
         item_title(o),
         item_url(o),
         f"信源 {str_field(o, 'source')}",
         str_field(o, "english"),
-        t[:10] if len(t) >= 10 else "",
+        m.group(0) if m else "",
     )
 
 

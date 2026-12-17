@@ -624,9 +624,13 @@ def write_index(out_dir, now, results, previous_latest=None,
         if rel:
             latest[name] = rel
         elif name in previous_latest:
-            # 本次失败:继承上次成功指向(需求 a)
+            # 本次失败或豁免源窗口无新文:继承上次成功指向(需求 a),避免 App 出现空态/错误卡
             latest[name] = previous_latest[name]
-            print(f"[INDEX] {name:<20} 本次失败,保留旧指向 {previous_latest[name]}")
+            src_res = (results.get(name) or {}) if isinstance(results, dict) else {}
+            if src_res.get("status") == "ok" and src_res.get("count") == 0:
+                print(f"[INDEX] {name:<20} 本次窗口无新条目,保留旧指向 {previous_latest[name]}")
+            else:
+                print(f"[INDEX] {name:<20} 本次失败,保留旧指向 {previous_latest[name]}")
     index = {
         "updated_at": now.strftime("%Y-%m-%dT%H:%M:%S%z"),
         "updated_at_ms": int(now.timestamp() * 1000),
@@ -830,10 +834,14 @@ def main():
             # 需求 a:失败重试最多 3 次
             items, meta = fetch_with_retry(name, fn, limit_hn=args.limit_hn)
 
-            # 空结果处理:EMPTY_OK_SOURCES 里的源(如 openai-anthropic-news 的月级更新
-            # 子源)在时间窗口无新文时正常返回空,落盘 0 条快照、不调 AI;其余源空结果
-            # = 选择器失效/接口异常,按失败处理(不落盘,由 previous_latest 兜底)。
-            if not items and name not in EMPTY_OK_SOURCES:
+            # 空结果处理:EMPTY_OK_SOURCES 里的源(如 openai-anthropic-news 周末无新文)
+            # 按成功计(不重试不报错),但不落盘 0 条空快照,让 index.json 保持继承上期有效快照,
+            # 避免 today.json 缺源引发 App 端回退请求与错误卡片;其余源空结果按失败处理。
+            if not items:
+                if name in EMPTY_OK_SOURCES:
+                    print(f"[OK]   {name:<20}    0 条(窗口无新条目,不覆写快照,由 index 继承上期)")
+                    results[name] = {"status": "ok", "count": 0}
+                    continue
                 raise EmptyResultError("抓取结果为空(疑似源站改版/接口异常),按失败处理")
 
             # 源健康哨兵:只告警不拦截(快照照常落盘,由人工核对是否源站改版)

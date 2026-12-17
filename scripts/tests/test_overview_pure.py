@@ -1290,3 +1290,84 @@ def test_总览输入段_blurb截断放宽保留完整英文描述():
     text = ov._build_section("github-trending", snap, DAY)
     # 旧版 [:60] 会在 "runs te" 处腰斩,新版应保留到 "git workflows"
     assert "runs tests, and manages git workflows" in text
+
+
+def test_判重_泛词锚点不误杀同厂商不同产品():
+    # 2026-12 实锤:仅共享 {google, gemini, 发布} 三个泛词,不得触发重合度误杀
+    assert not _is_dup(
+        "Google DeepMind 发布 Gemini Decision 2 决策模型",
+        "Google 发布 Gemini Live 1 与 Gemini Live Duplex 1",
+    )
+    assert not _is_dup(
+        "Google 在美加澳韩四国推出 Gemini agent，Gemini 4 Live 上线后台任务",
+        "Google 发布 Gemini Live 1 与 Gemini Live Duplex 1",
+    )
+
+
+def test_判重_带新日期检查点后缀的模型版本不被旧评测误杀():
+    # 2026-12 实锤:1214 新日期检查点 vs 上期无日期后缀的旧评测
+    assert not _is_dup(
+        "OpenRouter 实测对比 DeepSeek V4.1 Flash 与 Claude 5.5",
+        "DeepSeek-v4.1-Flash-1214",
+    )
+    # 双方都带 1214 时仍正常跨源判重
+    assert _is_dup(
+        "DeepSeek-v4.1-Flash-1214",
+        "DeepSeek 发布 v4.1-Flash-1214 快速响应模型",
+    )
+
+
+def test_extract_items_HN按AI信号与热度优先切片并保留原始下标():
+    # 前 8 条全是低分非 AI 帖,第 9/10 条是高分 AI 帖 -> 重排后进入候选且保留原始下标 8/9
+    items = [_hn(f"iOS kernel bug {i}", f"https://e.dev/{i}", score=50 + i) for i in range(8)]
+    items.append(_hn("OpenAI launches new inference engine", "https://e.dev/ai1", score=420))
+    items.append(_hn("Claude coding agent benchmarks", "https://e.dev/ai2", score=310))
+    snap = {"fetched_at_ms": FETCHED_MS, "items": items}
+    extracted = ov._extract_items("hackernews", snap, limit=8, data_today=DAY)
+    assert len(extracted) == 8
+    assert extracted[0][0] == 8 and extracted[0][1].startswith("OpenAI")
+    assert extracted[1][0] == 9 and extracted[1][1].startswith("Claude")
+
+
+def test_解析端到端_HN模型自选单源上限3条():
+    snapshots = {
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn(f"AI model launch {i}", f"https://e.dev/{i}", score=500 - i * 10)
+            for i in range(5)
+        ]},
+    }
+    ai_data = {"digest": "", "items": [_ref(f"hackernews:{i}") for i in range(5)]}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY)
+    assert sum(1 for e in result if e["source"] == "hackernews") == 3
+
+
+def test_解析端到端_新鲜条目充足时剔除非breaking_carryover():
+    snapshots = {
+        "aihot-featured": {"fetched_at_ms": FETCHED_MS, "items": [
+            _ai(f"新事件{i}", f"https://aihot.news/n{i}", score=90 - i) for i in range(5)
+        ]},
+        "github-trending": {"fetched_at_ms": FETCHED_MS, "items": [
+            _gh(f"ai-repo-{i}", f"https://gh.dev/{i}", today=500 - i * 10) for i in range(5)
+        ]},
+        "hackernews": {"fetched_at_ms": FETCHED_MS, "items": [
+            _hn("Yesterday repeated AI story", "https://e.dev/old", score=800),
+            _hn("Fresh LLM paper release", "https://e.dev/fresh", score=700),
+        ]},
+    }
+    prev = _prev_items([("hackernews", "Yesterday repeated AI story", "https://e.dev/old")])
+    ai_data = {"digest": "", "items": (
+        [_ref("hackernews:0"), _ref("hackernews:1")]
+        + [_ref(f"aihot-featured:{i}") for i in range(5)]
+        + [_ref(f"github-trending:{i}") for i in range(4)]
+    )}
+    result = ov._parse_result(ai_data, snapshots, BREAKING_DATES, DAY, previous_items=prev)
+    assert len(result) == 10
+    assert all(e["url"] != "https://e.dev/old" for e in result)
+
+
+def test_trim_digest_超长按句界截断并规范破折号():
+    long_text = "第一句重点事件说明——影响深远。" + "这是一段补充分析句子用来测试超长截断逻辑。" * 20
+    trimmed = ov._trim_digest(long_text, max_chars=320)
+    assert len(trimmed) <= 320
+    assert trimmed.endswith("。")
+    assert "——" not in trimmed and " -- " in trimmed

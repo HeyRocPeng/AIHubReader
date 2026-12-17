@@ -487,3 +487,24 @@ def test_clean_全局硬截断10条():
               for i in range(15)]
     cleaned, _, _ = asm._clean_entries(parsed, "hackernews", items)
     assert len(cleaned) == asm.MAX_SUMMARY_ITEMS == 10
+
+
+def test_strip_meta_倒装未在标题中说明被剥离():
+    desc = "OpenAI 发布了新语音模型。具体开放时间与价格未在标题中说明。"
+    assert asm.strip_meta_sentences(desc) == "OpenAI 发布了新语音模型。"
+
+
+def test_filter_fresh_items_过滤HF与Rundown老条目且全空时回退():
+    from datetime import datetime
+    from common import BEIJING_TZ
+    now = datetime(2026, 12, 17, 8, 0, tzinfo=BEIJING_TZ)
+    hf_items = [
+        {"title": "Old 2024 paper", "published": "Dec 28, 2024", "url": "https://hf/old"},
+        {"title": "Fresh paper", "published": "Dec 15, 2026", "url": "https://hf/new"},
+    ]
+    got = asm._filter_fresh_items("huggingface-papers", hf_items, now=now)
+    assert [it["title"] for it in got] == ["Fresh paper"]
+
+    # 全部早于 7 天时回退原列表,不返回空
+    all_old = [{"title": "Old", "publishedAt": "2026-11-01 08:00", "url": "https://r/old"}]
+    assert asm._filter_fresh_items("rundown-ai", all_old, now=now) == all_old

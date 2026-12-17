@@ -269,3 +269,9 @@ def test_fields_未知源与空字段返回None():
     assert tk._item_fields("nope", {"title": "t", "url": "u"}) is None
     assert tk._item_fields("hackernews", {"title": "", "url": "u"}) is None
     assert tk._item_fields("hackernews", {"title": "t", "url": ""}) is None
+
+
+def test_item_is_ancient_兼容HF英文published日期():
+    assert tk._item_is_ancient({"published": "Dec 28, 2024"}, "2026-11-01") is True
+    assert tk._item_is_ancient({"published": "Dec 15, 2026"}, "2026-11-01") is False
+    assert tk._item_is_ancient({"publishedAt": "2025-01-01T00:00:00Z"}, "2026-11-01") is True

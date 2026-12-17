@@ -148,18 +148,18 @@ def test_main_空结果非豁免源按失败_不落盘(monkeypatch, tmp_path, re
     assert "EmptyResultError" in manifest["stormzhang-ai"]["error"]  # 未重试路径
 
 
-def test_main_空结果豁免源ok_落盘0条(monkeypatch, tmp_path, requests_mock):
+def test_main_空结果豁免源ok_不落盘继承上期(monkeypatch, tmp_path, requests_mock):
     sources = dict(ALL_OK_SOURCES)
-    sources["openai-anthropic-news"] = lambda: ([], {})  # 月级更新窗口无新文属正常
+    sources["openai-anthropic-news"] = lambda: ([], {})  # 周末窗口无新文属正常
     rc = _run(monkeypatch, tmp_path, sources,
               extra_args=_mock_previous(monkeypatch, requests_mock, OLD_LATEST))
     assert rc == 0
 
-    snap = _read(tmp_path / "openai-anthropic-news" / "2026-08-29" / "11-01-data.json")
-    assert snap["count"] == 0 and snap["items"] == []
+    assert not (tmp_path / "openai-anthropic-news").exists()  # 不落盘 0 条空快照
     assert _read(tmp_path / "index.json")["latest"]["openai-anthropic-news"] == \
-        "2026-08-29/11-01-data.json"  # 本次 0 条也算成功,指向本次
-    assert _read(tmp_path / "manifest.json")["sources"]["openai-anthropic-news"]["status"] == "ok"
+        "2026-08-28/22-00-data.json"  # 继承上期有效快照,避免 App 端错误卡
+    src_res = _read(tmp_path / "manifest.json")["sources"]["openai-anthropic-news"]
+    assert src_res["status"] == "ok" and src_res["count"] == 0
 
 
 def test_main_only_未知源_退出码2(monkeypatch, tmp_path):

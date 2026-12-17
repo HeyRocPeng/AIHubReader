@@ -489,3 +489,66 @@ def test_validate_and_build_旁白清洗(tmp_path):
     weekly = wd._validate_and_build(ai, got, datetime(2026, 10, 19, 8, 0, tzinfo=BEIJING_TZ))
     assert "输入未提及" not in weekly["digest"]
     assert "标题未说明" not in weekly["sections"][0]["summary"]
+
+
+def test_load_week_input_rawTitle判重不误并同厂商不同产品(tmp_path):
+    # 2026-12 第 13 期实锤:三条 Google/Gemini 不同产品中文化后都带 "Google 发布 Gemini"
+    items_d0 = [
+        {**_mk_item("https://g.dev/decision", "Google DeepMind 发布 Gemini Decision 2 决策模型",
+                    source="openai-anthropic-news"),
+         "rawTitle": "Introducing Gemini Decision 2"},
+        {**_mk_item("https://g.dev/agent", "Google 在美加澳韩四国推出 Gemini agent，Gemini 4 Live 上线后台任务",
+                    source="aihot-featured"),
+         "rawTitle": "Google rolls out Gemini agent in 4 countries"},
+    ]
+    items_d1 = [
+        {**_mk_item("https://g.dev/live1", "Google 发布 Gemini Live 1 与 Gemini Live Duplex 1",
+                    source="hackernews"),
+         "rawTitle": "Gemini Live 1 and Gemini Live Duplex 1"},
+    ]
+    _mk_repo_day(tmp_path, WEEK[0], items_d0)
+    _mk_repo_day(tmp_path, WEEK[1], items_d1)
+    for d in WEEK[2:5]:
+        _mk_repo_day(tmp_path, d, [_mk_item(f"https://x/{d}", f"独立事件 {d}")])
+    _mk_history(tmp_path, {d: f"{d}/08-00-data.json" for d in WEEK[:5]})
+    got = wd._load_week_input(tmp_path, WEEK[0], WEEK[6])
+    urls = {it["url"] for it in got["pool"]}
+    assert {"https://g.dev/decision", "https://g.dev/agent", "https://g.dev/live1"} <= urls
+
+
+def test_load_week_input_跨周冷却不误杀带新日期后缀的模型版本(tmp_path):
+    # 上期周刊含 DeepSeek V4.1 Flash 评测;本期含 DeepSeek-v4.1-Flash-1214 新版本
+    prev_monday = (datetime.strptime(MONDAY, "%Y-%m-%d").date() - timedelta(days=7)).isoformat()
+    prev_dir = tmp_path / "weekly" / prev_monday
+    prev_dir.mkdir(parents=True, exist_ok=True)
+    prev_weekly = {
+        "sections": [{
+            "title": "模型评测",
+            "items": [{
+                "title": "OpenRouter 实测对比 DeepSeek V4.1 Flash 与 Claude 5.5",
+                "url": "https://prev.dev/ds-compare",
+                "source": "aihot-featured",
+            }],
+        }],
+    }
+    (prev_dir / "08-00-data.json").write_text(json.dumps(prev_weekly, ensure_ascii=False), encoding="utf-8")
+    (tmp_path / "weekly_history.json").write_text(
+        json.dumps({prev_monday: f"{prev_monday}/08-00-data.json"}), encoding="utf-8")
+
+    # 造满候选池(>= 9 条)以触发跨周冷却过滤
+    for i, d in enumerate(WEEK[:5]):
+        day_items = [
+            _mk_item(f"https://x/{i}a", f"新模型进展 {i}A"),
+            _mk_item(f"https://x/{i}b", f"开源工具更新 {i}B"),
+        ]
+        if i == 0:
+            day_items.append({
+                **_mk_item("https://hn.dev/ds-1214", "DeepSeek 发布 v4.1-Flash-1214 快速响应模型",
+                           source="hackernews"),
+                "rawTitle": "DeepSeek-v4.1-Flash-1214",
+            })
+        _mk_repo_day(tmp_path, d, day_items)
+    _mk_history(tmp_path, {d: f"{d}/08-00-data.json" for d in WEEK[:5]})
+    got = wd._load_week_input(tmp_path, WEEK[0], WEEK[6])
+    urls = {it["url"] for it in got["pool"]}
+    assert "https://hn.dev/ds-1214" in urls

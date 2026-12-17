@@ -171,3 +171,38 @@ def test_alias_candidates_只挑未入表含数字词组():
 
 def test_alias_candidates_无候选返回空串():
     assert tk._alias_candidate_line(_pool(["openai", "world model"])) == ""
+
+
+def test_refine_拦截高频通用词被吞并进新专名(monkeypatch):
+    # 2026-12-17 实锤:AI 试图把 14 天 45 次的 voice 并入 2 天 8 次的 skydive
+    pool = _pool(["openai", "claude", "gemini", "deepseek", "cursor"])
+    skydive = {
+        "term": "skydive", "display": "Skydive", "total": 8, "daysActive": 2,
+        "daily": [0] * 12 + [3, 5], "trend": "up",
+        "items": [{"title": "OpenAI Skydive", "url": "https://x/s", "source": "hackernews", "date": "2026-12-17"}],
+    }
+    voice = {
+        "term": "voice", "display": "Voice", "total": 45, "daysActive": 14,
+        "daily": [3] * 13 + [6], "trend": "up",
+        "items": [{"title": "Voice model paper", "url": "https://x/v", "source": "huggingface-papers", "date": "2026-12-17"}],
+    }
+    pool = [skydive, voice] + pool
+    trends = {"keywords": [tk._finalize_entry(k) for k in pool[:5]]}
+    monkeypatch.setattr(tk, "config_ready", lambda: True)
+    monkeypatch.setenv("AI_NEWS_HUB_AI_BASE_URL", "https://mock")
+    monkeypatch.setenv("AI_NEWS_HUB_AI_MODEL", "mock")
+    monkeypatch.setenv("AI_NEWS_HUB_AI_API_KEY", "k")
+    monkeypatch.setattr(tk.ai_client, "call_llm", lambda *a, **kw: {
+        "selected": [
+            {"term": "skydive", "display": "Skydive", "absorb": ["voice"]},
+            {"term": "openai", "display": "OpenAI", "absorb": []},
+            {"term": "claude", "display": "Claude", "absorb": []},
+            {"term": "gemini", "display": "Gemini", "absorb": []},
+            {"term": "deepseek", "display": "DeepSeek", "absorb": []},
+        ]
+    })
+    assert tk.refine_keywords_with_ai(trends, pool) is True
+    by_term = {k["term"]: k for k in trends["keywords"]}
+    # skydive 未吞并 voice,保持真实 8 次/2 天曲线
+    assert by_term["skydive"]["total"] == 8
+    assert by_term["skydive"]["daysActive"] == 2

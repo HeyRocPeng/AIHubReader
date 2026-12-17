@@ -153,20 +153,23 @@ SOURCE_MAX_ITEMS = {
 # 仅防止单期 7-8 条挤占掉全部一手源;PH 无论自选还是回填均严格 <=2
 MODEL_SOURCE_MAX_ITEMS = {
     "aihot-featured": 5,
+    "hackernews": 3,
     "producthunt": 2,
 }
-# 热度时效衰减系数(相对 data_today 的发布天数):当天/昨天 1.0,前天 0.9,3~7 天 0.75
+DIGEST_MAX_CHARS = 320     # 今日综述硬上限(超出按句末标点自然截断,防模型写到 400+ 字)
+DIGEST_TRIM_MIN_CHARS = 160
+# 热度时效衰减系数(相对 data_today 的发布天数):当天/昨天 1.0,前天 0.9,3~7 天 75%
 AGE_DECAY_2D = 0.90
 AGE_DECAY_3D_PLUS = 0.75
 # GitHub 老仓库存量阻尼门槛:累计 star 超过此值的常青项目热度乘以阻尼系数
 GITHUB_VETERAN_STARS = 50000
 GITHUB_VETERAN_DAMPING = 0.85
 
-DIGEST_SYSTEM_PROMPT = """你是 AI 行业日报的主编，负责为已经最终定稿的「今日焦点」Top10 撰写一段 220~320 字的综述。
+DIGEST_SYSTEM_PROMPT = """你是 AI 行业日报的主编，负责为已经最终定稿的「今日焦点」Top10 撰写一段 180~260 字的综述。
 
 【硬性要求】
 1. 严禁提及下方 Top10 列表之外的任何新闻、模型、公司、论文或项目——每一处事实和主体都必须能在下方列表中找到对应条目。
-2. 结论先行，首句直接点出今天分量最重的 1 条事件或主线，随后挑最具代表性的 4~6 条自然串联成 2~3 条横向脉络（如模型发布、开源/工程化、算力/资本/安全等），不要 10 条逐一点名写成流水账，严格控制在 320 字以内。
+2. 结论先行，首句直接点出今天分量最重的 1 条事件或主线，随后挑最具代表性的 4~6 条自然串联成 2~3 条横向脉络（如模型发布、开源/工程化、算力/资本/安全等），不要 10 条逐一点名写成流水账，严格控制在 300 字以内（绝对不得超过 320 字）。
 3. 克制直白，不用「今天AI圈精彩纷呈」「值得关注」「引发热议」「综上所述」等模板套话，不写「列表显示」「以上条目」等旁白。
 4. 只输出一个 JSON 对象，不要输出任何其它内容：{"digest": "..."}"""
 
@@ -285,7 +288,7 @@ GENERIC_ANCHORS = {
     # 型号后缀与参数规模:flash/max/ultra/mini/exp/next/vision、3b/70b 等——
     # 不同厂商共用(GLM-Flash vs Qwen-Flash、Tines 3B vs Ling-tiny 均曾误杀);
     # 真同产品的裸名对(「Gemini 3.7 Flash」⊂ 中文报道)走纯包含,不依赖锚点
-    "flash", "max", "ultra", "mini", "exp", "next", "vision", "3d",
+    "flash", "max", "ultra", "mini", "exp", "next", "vision", "3d", "live",
     "1b", "3b", "7b", "13b", "30b", "35b", "70b", "80b",
     "宣布", "推出", "发布", "开源", "报告", "实测", "体验", "上手",
 }
@@ -466,8 +469,12 @@ def _extract_items(source, snapshot, limit=ITEMS_PER_SOURCE, data_today=""):
     if mod is None or meta is None:
         return []
     raws = []  # 每项: (index, title, url, metrics, blurb, date_key, raw_heat)
+    # HackerNews 原始顺序是 /topstories.json 的时间衰减排序,前 8 条常混入低分非 AI 帖
+    # 把排在后面的高分 AI 帖截掉;因此 HN 扫描全量新鲜条目后按 (AI 信号, raw_heat)
+    # 降序再截前 limit 条(仍保留快照原始下标 index,不影响 ref 回填)。
+    hn_rerank = (source == "hackernews")
     for i, o in enumerate(items):
-        if len(raws) >= limit:
+        if not hn_rerank and len(raws) >= limit:
             break
         if not isinstance(o, dict):
             continue
@@ -479,6 +486,13 @@ def _extract_items(source, snapshot, limit=ITEMS_PER_SOURCE, data_today=""):
             continue
         raw_heat = mod.raw_heat(o) if meta["has_metrics"] else 0.0
         raws.append((i, title, url, metrics, blurb, date_key, raw_heat))
+
+    if hn_rerank and len(raws) > limit:
+        raws.sort(
+            key=lambda r: (1 if _AI_BACKFILL_RE.search(f"{r[1]} {r[4]}") else 0, r[6]),
+            reverse=True,
+        )
+        raws = raws[:limit]
 
     if not raws:
         return []
@@ -687,12 +701,22 @@ def _jaccard(a, b):
     return inter / (len(a) + len(b) - inter)
 
 
+# 模型日期检查点后缀(如 DeepSeek-v4.1-Flash-1214 的 1214、或 20261214):
+# 仅匹配合法 MMDD 或 YYYYMMDD,避开年份(2026)与普通型号数字(4090/5090)
+_DATE_SUFFIX_TOKEN_RE = re.compile(
+    r"^(?:(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01])"
+    r"|20\d{2}(?:0[1-9]|1[0-2])(?:0[1-9]|[12]\d|3[01]))$"
+)
+_VERSION_TOKEN_RE = re.compile(r"^v?\d+(?:[a-z]\d*)?$")
+
+
 def _near_containment(ta, tb):
     """
     近似包含判重(仅跨源调用):较小 token 集被较大集完全包含;或只多出 ≤1 个
     token,且交集含至少一个非泛词锚点(锚点必须是专名,不能只是公司名/泛词)。
     专拦跨语言同事件的「裸产品名」形态:如「GLM-5.3」vs「GLM-5.3 发布:…」、
     「GPT-6 Astra」vs「OpenAI 发布 GPT-6 Astra:…」。
+    若较小集多出的唯一 token 是版本/日期后缀(如 1214 / v5),说明是明确新型号,不判包含。
     """
     small, big = (ta, tb) if len(ta) <= len(tb) else (tb, ta)
     if not small:
@@ -702,22 +726,39 @@ def _near_containment(ta, tb):
         return False
     if small <= big:
         return True
-    return len(small - big) <= 1 and any(t not in GENERIC_ANCHORS for t in inter)
+    diff = small - big
+    if len(diff) > 1:
+        return False
+    extra = next(iter(diff))
+    if _VERSION_TOKEN_RE.fullmatch(extra):
+        return False
+    return any(t not in GENERIC_ANCHORS for t in inter)
 
 
 def _dup_across_sources(tokens, source, prev_source, prev_tokens):
     """
     跨源三规则判重(① Jaccard ② 近似包含 ③ 重合度);同源对恒不判重。
-    批内去重(_title_not_duplicate)与跨期 carryover 判定(_is_carryover)共用,
+    批内去重(_title_not_duplicate)、跨期 carryover(_is_carryover)与周刊共用,
     语义闸只此一份。
+    - 对称差集含日期检查点后缀(如 1214):一方为特定日期新版、另一方不是,不判重;
+    - 规则 ①(非完全相等时)与规则 ③ 均要求交集含至少一个非泛词锚点,防同厂商
+      不同产品仅靠 google/gemini/发布 等泛词凑满阈值被误杀。
     """
     if source == prev_source or not tokens or not prev_tokens:
         return False
+    if any(_DATE_SUFFIX_TOKEN_RE.fullmatch(t) for t in (tokens ^ prev_tokens)):
+        return False
+    inter = tokens & prev_tokens
+    if not inter:
+        return False
+    has_specific = any(t not in GENERIC_ANCHORS for t in inter)
     jac = _jaccard(tokens, prev_tokens)
-    shared = len(tokens & prev_tokens)
-    return (jac >= TITLE_DUP_THRESHOLD
-            or (shared >= OVERLAP_MIN_SHARED and jac >= OVERLAP_MIN_JACCARD)
-            or _near_containment(tokens, prev_tokens))
+    shared = len(inter)
+    return (
+        (jac >= TITLE_DUP_THRESHOLD and (tokens == prev_tokens or has_specific))
+        or (shared >= OVERLAP_MIN_SHARED and jac >= OVERLAP_MIN_JACCARD and has_specific)
+        or _near_containment(tokens, prev_tokens)
+    )
 
 
 def _title_not_duplicate(title, history, source=""):
@@ -1130,17 +1171,29 @@ def _parse_result(ai_data, snapshots, breaking_dates, data_today="", previous_it
             result.append(e)
             model_src_counts[e["source"]] = model_src_counts.get(e["source"], 0) + 1
 
-    # 去重后不足 MAX_TOP:从输入池按热度回填(仅收 AI 相关新鲜条目,无点评强制垫底)
+    # 非 breaking 的 carryover 优先剔除:先把模型自选结果拆成「新鲜或 breaking」与
+    # 「近 COOLDOWN_DAYS 日已报道的 carryover」;若新鲜条目不足 MAX_TOP,优先从输入池
+    # 回填新鲜 AI 相关条目,仍不足时再按原顺序用 carryover 兜底补齐(避免空缺)。
+    fresh_selected = []
+    carried_selected = []
+    for e in result:
+        if not e["breaking"] and _is_carryover(e["url"], _match_title(e), e["source"], prev_state):
+            carried_selected.append(e)
+        else:
+            fresh_selected.append(e)
+
+    result = list(fresh_selected)
     if len(result) < MAX_TOP:
         result.extend(_backfill_items(
             result, extracted, used_positions, urls_seen, title_history, data_today,
             prev_state=prev_state, snapshots=snapshots, summary_titles=summary_titles))
+    if len(result) < MAX_TOP and carried_selected:
+        result.extend(carried_selected[:MAX_TOP - len(result)])
 
     # 排序优先级(稳定排序,同组内保持 AI 次序):
     #   1. breaking 居首(重大事件后续进展豁免冷却)
-    #   2. 有 AI 点评(comment 非空)优先于无点评条目(回填 / echo 错绑强制垫底,
-    #      绝不出现无点评 PH 小工具排在有深度点评的 carryover 新闻前面)
-    #   3. 新鲜条目优先于近 COOLDOWN_DAYS 日 carryover 条目
+    #   2. 有 AI 点评(comment 非空)优先于无点评回填条目
+    #   3. 同组内新鲜条目优先于 carryover 兜底条目
     result.sort(key=lambda e: (
         0 if e["breaking"] else 1,
         0 if e["comment"] else 1,
@@ -1215,6 +1268,23 @@ def _collect_prior_overviews(out_dir, data_today, previous_overview, recent_over
 
 # ===== 入口 =====
 
+def _trim_digest(text, max_chars=DIGEST_MAX_CHARS):
+    """收紧今日综述字数并清理全角破折号:超长时优先按句末标点自然截断。"""
+    cleaned = re.sub(r"\s*——\s*", " -- ", (text or "").strip())
+    if len(cleaned) <= max_chars:
+        return cleaned
+    head = cleaned[:max_chars]
+    # 在上限内找最后一个句末标点(。！？),不半句腰斩
+    best = max(head.rfind("。"), head.rfind("！"), head.rfind("？"))
+    if best >= DIGEST_TRIM_MIN_CHARS:
+        return head[:best + 1]
+    # 兜底:退到逗号/分号并补句号
+    best_comma = max(head.rfind("，"), head.rfind("；"))
+    if best_comma >= DIGEST_TRIM_MIN_CHARS:
+        return head[:best_comma] + "。"
+    return head.rstrip("，,；;、 ") + "。"
+
+
 def _generate_aligned_digest(items, data_today, base_url, model, api_key, fallback_digest=""):
     """基于最终定稿的 Top10 做一次极轻量 LLM 调用生成严格一致的综述 digest。
 
@@ -1234,14 +1304,14 @@ def _generate_aligned_digest(items, data_today, base_url, model, api_key, fallba
             DIGEST_SYSTEM_PROMPT, "\n".join(lines), base_url, model, api_key,
             timeout=60, temperature=0.3, expect="object",
         )
-        digest = strip_meta_sentences(str(resp.get("digest") or "").strip())
+        digest = _trim_digest(strip_meta_sentences(str(resp.get("digest") or "").strip()))
         if len(digest) >= 40:
             return digest
         print(f"[OVERVIEW] 二次综述过短({len(digest)}字),回退首次综述", file=sys.stderr)
     except Exception as e:
         print(f"[OVERVIEW] 二次综述生成失败(回退首次综述):{type(e).__name__}: {e}",
               file=sys.stderr)
-    return fallback_digest
+    return _trim_digest(fallback_digest)
 
 
 def generate_overview(out_dir, now, previous_overview=None, batch_ms=None, stats=None,

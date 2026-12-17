@@ -454,10 +454,10 @@ def fetch_ai_labs():
     """
     cutoff_date = (now_cst() - timedelta(days=VENDOR_NEWS_MAX_AGE_DAYS)).strftime("%Y-%m-%d")
     # 去重:key = vendor|slug,防跨子源 slug 撞库(如 Claude Blog 与 Anthropic /news、
-    # DeepMind 与 Google AI 可能共享同一文章的 slug);同 vendor 内重复 slug 也合并。
-    # 用 vendor 前缀而非纯 slug 是为了极端情况下不同厂商撞通用 slug 不被误判重复。
+    # DeepMind 与 Google AI 可能共享同一文章的 slug);同时按 vendor|normalized_title
+    # 去重,防同一厂商不同子源 RSS 给同篇文章配了不同 slug(如 DeepMind vs Google AI)。
     # App 列表以 url 为 key,重复会崩,所以 url 本身也去重。
-    seen_keys, seen_urls = set(), set()
+    seen_keys, seen_urls, seen_titles = set(), set(), set()
     filtered = []
     errors = []
     status = {}
@@ -485,12 +485,17 @@ def fetch_ai_labs():
         for it in in_window:
             if added >= _SUBSOURCE_WINDOW_MAX:
                 break
+            vendor = it.get("vendor", "")
             slug = it["url"].rstrip("/").rsplit("/", 1)[-1]
-            key = f'{it.get("vendor", "")}|{slug}'
-            if key in seen_keys or it["url"] in seen_urls:
+            key = f"{vendor}|{slug}"
+            norm_title = re.sub(r"\s+", " ", (it.get("title") or "").strip()).lower()
+            title_key = f"{vendor}|{norm_title}" if norm_title else ""
+            if key in seen_keys or it["url"] in seen_urls or (title_key and title_key in seen_titles):
                 continue
             seen_keys.add(key)
             seen_urls.add(it["url"])
+            if title_key:
+                seen_titles.add(title_key)
             filtered.append(it)
             added += 1
 
@@ -562,10 +567,13 @@ from common import str_field, beijing_date_key_of_iso  # noqa: E402(适配段自
 
 def overview_fields(o, fallback_date_key):
     """总览输入行字段:(title, url, metrics, blurb, date_key)。"""
+    vendor = str_field(o, "vendor")
+    category = str_field(o, "category")
+    metrics = f"厂商 {vendor} · {category}" if category else f"厂商 {vendor}"
     return (
         item_title(o),
         item_url(o),
-        f"厂商 {str_field(o, 'vendor')} · {str_field(o, 'category')}",
+        metrics,
         str_field(o, "summary"),
         beijing_date_key_of_iso(str_field(o, "publishedAt")),
     )
