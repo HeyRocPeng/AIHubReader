@@ -49,6 +49,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.SourceSummary
@@ -96,7 +97,8 @@ internal fun SourceDeckSwitcher(
     modifier: Modifier = Modifier,
     seen: Map<String, Long> = emptyMap(),
     onSeen: ((source: String, fingerprint: Long) -> Unit)? = null,
-    showFullListAction: Boolean = true
+    showFullListAction: Boolean = true,
+    horizontalPadding: Dp = 18.dp
 ) {
     if (sourceKeys.isEmpty()) return
     val cs = MaterialTheme.colorScheme
@@ -124,7 +126,7 @@ internal fun SourceDeckSwitcher(
                 .fillMaxWidth()
                 .horizontalScroll(rememberScrollState())
                 .height(IntrinsicSize.Max)
-                .padding(start = 18.dp, end = 18.dp, top = 4.dp, bottom = 10.dp),
+                .padding(start = horizontalPadding, end = horizontalPadding, top = 4.dp, bottom = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             sourceKeys.forEach { key ->
@@ -185,7 +187,7 @@ internal fun SourceDeckSwitcher(
                 }
             }
         }
-        HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+        HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
 
         // 选中源无框纸面预览区:设最小高度避免切到空态/骨架时页面大幅塌陷;
         // 由 AnimatedContent 自身处理尺寸过渡,不再外叠 animateContentSize 避免双重重排。
@@ -215,7 +217,7 @@ internal fun SourceDeckSwitcher(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 12.dp),
+                                .padding(horizontal = horizontalPadding, vertical = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
                             repeat(3) { i ->
@@ -248,7 +250,7 @@ internal fun SourceDeckSwitcher(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 18.dp, vertical = 14.dp),
+                            .padding(horizontal = horizontalPadding, vertical = 14.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
@@ -299,7 +301,7 @@ internal fun SourceDeckSwitcher(
                                             )
                                         } else Modifier
                                     )
-                                    .padding(horizontal = 18.dp, vertical = 11.dp)
+                                    .padding(horizontal = horizontalPadding, vertical = 14.dp)
                             ) {
                                 Text(
                                     text = "%02d".format(index + 1),
@@ -333,16 +335,16 @@ internal fun SourceDeckSwitcher(
                                 }
                             }
                             if (index < items.lastIndex) {
-                                HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                                HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             }
                         }
                         if (items.isNotEmpty()) {
-                            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                            HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onOpenSheetOrSource(targetKey) }
-                                    .padding(horizontal = 18.dp, vertical = 11.dp),
+                                    .padding(horizontal = horizontalPadding, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.End,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -372,7 +374,7 @@ internal fun SourceDeckSwitcher(
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 11.dp)
+                                    .padding(horizontal = horizontalPadding, vertical = 14.dp)
                             ) {
                                 Text(
                                     text = "%02d".format(index + 1),
@@ -393,16 +395,16 @@ internal fun SourceDeckSwitcher(
                                 )
                             }
                             if (index < lines.lastIndex) {
-                                HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                                HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             }
                         }
                         if (lines.isNotEmpty()) {
-                            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                            HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clickable { onOpenSheetOrSource(targetKey) }
-                                    .padding(horizontal = 18.dp, vertical = 11.dp),
+                                    .padding(horizontal = horizontalPadding, vertical = 12.dp),
                                 horizontalArrangement = Arrangement.End
                             ) {
                                 Text(
@@ -421,7 +423,7 @@ internal fun SourceDeckSwitcher(
                                 .let { base ->
                                     if (showFullListAction) base.clickable { onOpenSheetOrSource(targetKey) } else base
                                 }
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
+                                .padding(horizontal = horizontalPadding, vertical = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(

@@ -77,7 +77,8 @@ internal fun OverviewLead(
     expanded: Boolean? = null,
     onToggleExpanded: ((Boolean) -> Unit)? = null,
     // true(过刊页):展示刊期行;false(今天页):刊期已上移报头副标,展示「AI 今日综述」标签
-    showEditionHeader: Boolean = true
+    showEditionHeader: Boolean = true,
+    horizontalPadding: Dp = 18.dp
 ) {
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
@@ -100,7 +101,7 @@ internal fun OverviewLead(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)
+                .padding(start = horizontalPadding, end = horizontalPadding, top = 18.dp, bottom = 20.dp)
                 .height(IntrinsicSize.Min)
         ) {
             Box(
@@ -162,7 +163,7 @@ internal fun OverviewLead(
             text = digestHeadline(context, digest),
             style = AppText.caption,
             color = cs.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = 18.dp, vertical = 10.dp)
+            modifier = Modifier.padding(horizontal = horizontalPadding, vertical = 10.dp)
         )
     }
 }
@@ -211,7 +212,8 @@ internal fun BreakingEditorialSection(
     onClickEntry: (OverviewEntry) -> Unit,
     modifier: Modifier = Modifier,
     onLongClickEntry: ((OverviewEntry) -> Unit)? = null,
-    freshFlags: List<Boolean> = emptyList()
+    freshFlags: List<Boolean> = emptyList(),
+    horizontalPadding: Dp = 18.dp
 ) {
     if (entries.isEmpty()) return
     val lead = entries.first()
@@ -221,31 +223,33 @@ internal fun BreakingEditorialSection(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(top = 6.dp)
+            .padding(top = 4.dp)
     ) {
-        // 顶部 0.5dp 发丝线(左右 18dp 缩进,与纸面流左缘严格对齐)
-        HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+        // 顶部 0.5dp 发丝线(与纸面流左右边距严格对齐)
+        HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
 
         BreakingLeadRow(
             entry = lead,
             isRead = lead.url in readUrls,
             isFresh = leadFresh,
+            horizontalPadding = horizontalPadding,
             onClick = { onClickEntry(lead) },
             onLongClick = onLongClickEntry?.let { cb -> { cb(lead) } }
         )
 
         subEntries.forEachIndexed { idx, sub ->
-            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+            HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
             BreakingSubRow(
                 entry = sub,
                 isRead = sub.url in readUrls,
                 isFresh = freshFlags.getOrElse(idx + 1) { false },
+                horizontalPadding = horizontalPadding,
                 onClick = { onClickEntry(sub) },
                 onLongClick = onLongClickEntry?.let { cb -> { cb(sub) } }
             )
         }
 
-        HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+        HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
     }
 }
 
@@ -255,6 +259,7 @@ private fun BreakingLeadRow(
     entry: OverviewEntry,
     isRead: Boolean,
     isFresh: Boolean,
+    horizontalPadding: Dp,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?
 ) {
@@ -280,7 +285,7 @@ private fun BreakingLeadRow(
                 } else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 18.dp, vertical = 14.dp)
+            .padding(horizontal = horizontalPadding, vertical = 18.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -350,6 +355,7 @@ private fun BreakingSubRow(
     entry: OverviewEntry,
     isRead: Boolean,
     isFresh: Boolean,
+    horizontalPadding: Dp,
     onClick: () -> Unit,
     onLongClick: (() -> Unit)?
 ) {
@@ -378,7 +384,7 @@ private fun BreakingSubRow(
                 } else Modifier
             )
             .combinedClickable(onClick = onClick, onLongClick = onLongClick)
-            .padding(horizontal = 18.dp, vertical = 12.dp),
+            .padding(horizontal = horizontalPadding, vertical = 15.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.Top
     ) {
@@ -477,7 +483,7 @@ internal fun TopEntryRow(
                 onClick = onClick,
                 onLongClick = onLongClick
             )
-            .padding(horizontal = horizontalPadding, vertical = 14.dp)
+            .padding(horizontal = horizontalPadding, vertical = 17.dp)
     ) {
         // 第 1 行:序号 · 源色点 + 源名(左)+ 纯文本指标(右)
         Row(
@@ -522,7 +528,7 @@ internal fun TopEntryRow(
                 )
             }
         }
-        Spacer(Modifier.height(6.dp))
+        Spacer(Modifier.height(7.dp))
         // 第 2 行:全宽 16sp 衬线标题
         Text(
             text = title,
@@ -535,7 +541,7 @@ internal fun TopEntryRow(
         // 第 3 行:2 行无衬线短评
         val bodyText = entry.comment.ifBlank { entry.breakingReason }
         if (bodyText.isNotBlank()) {
-            Spacer(Modifier.height(5.dp))
+            Spacer(Modifier.height(7.dp))
             Text(
                 text = bodyText,
                 style = AppText.bodySmall,

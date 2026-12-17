@@ -280,7 +280,7 @@ private fun TodayMasthead(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 6.dp)
+                .padding(horizontal = TODAY_HORIZONTAL_PADDING, vertical = 6.dp)
                 .heightIn(min = 44.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -298,8 +298,7 @@ private fun TodayMasthead(
                 }
             }
             Spacer(Modifier.width(8.dp))
-            // 独立圆形搜索按钮:与本地搜索页顶栏搜索框同款 CircleShape + surfaceContainerLow +
-            // 0.8dp outlineVariant 描边,共享容器展开时从 36dp 圆钮无缝伸展为全宽搜索栏。
+            // 独立圆形搜索按钮:保留极浅底色承接共享容器展开动效,去掉描边降低报头视觉重量。
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -322,7 +321,6 @@ private fun TodayMasthead(
                         }
                         .clip(CircleShape)
                         .background(cs.surfaceContainerLow)
-                        .border(0.8.dp, cs.outlineVariant, CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Search,
@@ -334,33 +332,27 @@ private fun TodayMasthead(
                     )
                 }
             }
-            Spacer(Modifier.width(5.dp))
-            Row(
-                modifier = Modifier
-                    .height(36.dp)
-                    .clip(CircleShape)
-                    .background(cs.surfaceContainerLow)
-                    .border(0.8.dp, cs.outlineVariant, CircleShape),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            Spacer(Modifier.width(2.dp))
+            // 稍后读与更多改为无框轻量图标按钮,常态减少工具栏容器感
+            Row(verticalAlignment = Alignment.CenterVertically) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(38.dp)
-                        .height(36.dp)
+                        .size(38.dp, 40.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onOpenReadLater)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Schedule,
                         contentDescription = stringResource(R.string.read_later_title),
-                        tint = cs.onSurface,
-                        modifier = Modifier.size(18.dp)
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                     if (readLaterCount > 0) {
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 7.dp, end = 7.dp)
+                                .padding(top = 8.dp, end = 7.dp)
                                 .size(6.dp)
                                 .clip(CircleShape)
                                 .background(cs.primary)
@@ -368,23 +360,17 @@ private fun TodayMasthead(
                     }
                 }
                 Box(
-                    modifier = Modifier
-                        .width(0.8.dp)
-                        .height(16.dp)
-                        .background(cs.outlineVariant)
-                )
-                Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .width(38.dp)
-                        .height(36.dp)
+                        .size(38.dp, 40.dp)
+                        .clip(CircleShape)
                         .clickable(onClick = onOpenMore)
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.GridView,
                         contentDescription = stringResource(R.string.tab_more),
-                        tint = cs.onSurface,
-                        modifier = Modifier.size(18.dp)
+                        tint = cs.onSurfaceVariant,
+                        modifier = Modifier.size(19.dp)
                     )
                 }
             }
@@ -444,7 +430,7 @@ private fun TodayContent(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
-            top = 2.dp,
+            top = 8.dp,
             // 底部预留回顶浮块高度,滚到底部时周刊封底卡完整露出不遮挡
             bottom = 84.dp + WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         )
@@ -456,11 +442,12 @@ private fun TodayContent(
                     EditorialLeadSkeleton()
                 }
                 item(key = "focus_head_skeleton", contentType = "focus-head") {
-                    Spacer(Modifier.height(6.dp))
+                    Spacer(Modifier.height(24.dp))
                     SectionHeader(
                         title = stringResource(R.string.today_focus_section),
                         showAccent = false,
-                        large = true
+                        large = true,
+                        contentPadding = TODAY_SECTION_HEADER_PADDING
                     )
                 }
                 items(count = 4, key = { "focus_skeleton_$it" }, contentType = { "skeleton" }) { idx ->
@@ -491,7 +478,8 @@ private fun TodayContent(
                             digest = digest,
                             expanded = digestExpanded,
                             onToggleExpanded = onToggleDigest,
-                            showEditionHeader = false
+                            showEditionHeader = false,
+                            horizontalPadding = TODAY_HORIZONTAL_PADDING
                         )
                     }
                 }
@@ -506,6 +494,7 @@ private fun TodayContent(
                             entries = breakingEntries.map { it.second },
                             readUrls = readUrls,
                             freshFlags = breakingEntries.map { (idx, _) -> topKeys[idx] in freshTopKeys },
+                            horizontalPadding = TODAY_HORIZONTAL_PADDING,
                             onClickEntry = { entry ->
                                 onOpenUrl(
                                     entry.url,
@@ -540,44 +529,53 @@ private fun TodayContent(
                     item(key = "focus_head", contentType = "section-head") {
                         if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                            HairlineDivider(
+                                startIndent = TODAY_HORIZONTAL_PADDING,
+                                endIndent = TODAY_HORIZONTAL_PADDING
+                            )
                         }
-                        Spacer(Modifier.height(8.dp))
+                        Spacer(Modifier.height(24.dp))
+                        val showUnreadControl = readCount > 0 || unreadOnly
                         SectionHeader(
                             title = stringResource(R.string.today_focus_section),
                             showAccent = false,
                             large = true,
-                            trailing = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                                ) {
-                                    Text(
-                                        text = stringResource(
-                                            R.string.today_focus_progress,
-                                            readCount,
-                                            regularEntries.size
-                                        ),
-                                        style = AppText.caption,
-                                        color = cs.onSurfaceVariant
-                                    )
-                                    val filterShape = MaterialTheme.shapes.extraSmall
-                                    Text(
-                                        text = stringResource(R.string.today_focus_unread_only),
-                                        style = AppText.caption,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = if (unreadOnly) cs.surface else cs.onSurfaceVariant,
-                                        modifier = Modifier
-                                            .clip(filterShape)
-                                            .background(if (unreadOnly) cs.onSurface else cs.surface)
-                                            .then(
-                                                if (unreadOnly) Modifier
-                                                else Modifier.border(1.dp, cs.outlineVariant, filterShape)
-                                            )
-                                            .clickable { unreadOnly = !unreadOnly }
-                                            .padding(horizontal = 9.dp, vertical = 5.dp)
-                                    )
+                            contentPadding = TODAY_SECTION_HEADER_PADDING,
+                            trailing = if (showUnreadControl) {
+                                {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        Text(
+                                            text = stringResource(
+                                                R.string.today_focus_progress,
+                                                readCount,
+                                                regularEntries.size
+                                            ),
+                                            style = AppText.caption,
+                                            color = cs.onSurfaceVariant
+                                        )
+                                        val filterShape = MaterialTheme.shapes.extraSmall
+                                        Text(
+                                            text = stringResource(R.string.today_focus_unread_only),
+                                            style = AppText.caption,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (unreadOnly) cs.surface else cs.onSurfaceVariant,
+                                            modifier = Modifier
+                                                .clip(filterShape)
+                                                .background(if (unreadOnly) cs.onSurface else cs.surface)
+                                                .then(
+                                                    if (unreadOnly) Modifier
+                                                    else Modifier.border(1.dp, cs.outlineVariant, filterShape)
+                                                )
+                                                .clickable { unreadOnly = !unreadOnly }
+                                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                                        )
+                                    }
                                 }
+                            } else {
+                                null
                             }
                         )
                     }
@@ -587,7 +585,7 @@ private fun TodayContent(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 18.dp, vertical = 6.dp)
+                                    .padding(horizontal = TODAY_HORIZONTAL_PADDING, vertical = 6.dp)
                                     .clip(MaterialTheme.shapes.small)
                                     .background(cs.surfaceContainerLow)
                                     .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -622,6 +620,7 @@ private fun TodayContent(
                                     entry = entry,
                                     isRead = entry.url in readUrls,
                                     isFresh = topKeys[origIdx] in freshTopKeys,
+                                    horizontalPadding = TODAY_HORIZONTAL_PADDING,
                                     onClick = {
                                         onOpenUrl(
                                             entry.url,
@@ -638,7 +637,10 @@ private fun TodayContent(
                                     }
                                 )
                                 if (pos < displayedEntries.lastIndex) {
-                                    HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                                    HairlineDivider(
+                                        startIndent = TODAY_HORIZONTAL_PADDING,
+                                        endIndent = TODAY_HORIZONTAL_PADDING
+                                    )
                                 }
                             }
                         }
@@ -651,13 +653,17 @@ private fun TodayContent(
         if (overviewState !is OverviewState.Loading) {
             item(key = "sources_head", contentType = "section-head") {
                 Column(modifier = Modifier.fillMaxWidth()) {
-                    Spacer(Modifier.height(8.dp))
-                    HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(24.dp))
+                    HairlineDivider(
+                        startIndent = TODAY_HORIZONTAL_PADDING,
+                        endIndent = TODAY_HORIZONTAL_PADDING
+                    )
+                    Spacer(Modifier.height(16.dp))
                     SectionHeader(
                         title = stringResource(R.string.today_sources_section),
                         showAccent = false,
                         large = true,
+                        contentPadding = TODAY_SECTION_HEADER_PADDING,
                         trailing = {
                             Text(
                                 text = pluralStringResource(
@@ -694,7 +700,8 @@ private fun TodayContent(
                         if (openInSheet) onOpenSourceSheet(key) else onOpenSource(key)
                     },
                     onRetry = onRetrySource,
-                    onOpenUrl = onOpenUrl
+                    onOpenUrl = onOpenUrl,
+                    horizontalPadding = TODAY_HORIZONTAL_PADDING
                 )
             }
 
@@ -738,7 +745,7 @@ private fun WeeklyBannerCard(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(start = 18.dp, end = 18.dp, top = 20.dp, bottom = 6.dp)
+            .padding(start = TODAY_HORIZONTAL_PADDING, end = TODAY_HORIZONTAL_PADDING, top = 28.dp, bottom = 6.dp)
             .clip(cardShape)
             .background(containerColor)
             .then(
@@ -787,6 +794,17 @@ private fun WeeklyBannerCard(
     }
 }
 
+/** 首页纸面水平边距:较二级页放宽至 22dp,增加杂志版面留白感。 */
+private val TODAY_HORIZONTAL_PADDING = 22.dp
+
+/** 首页大节头内边距:与 [TODAY_HORIZONTAL_PADDING] 对齐并略增下方呼吸留白。 */
+private val TODAY_SECTION_HEADER_PADDING = PaddingValues(
+    start = TODAY_HORIZONTAL_PADDING,
+    end = TODAY_HORIZONTAL_PADDING,
+    top = 12.dp,
+    bottom = 10.dp
+)
+
 /** 回顶按钮出现阈值:滚过综述与头版区域后显示。 */
 private const val SHOW_BACK_TO_TOP_FROM_INDEX = 3
 
@@ -798,7 +816,7 @@ private fun EditorialLeadSkeleton() {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 18.dp, end = 18.dp, top = 14.dp, bottom = 12.dp)
+                .padding(start = TODAY_HORIZONTAL_PADDING, end = TODAY_HORIZONTAL_PADDING, top = 18.dp, bottom = 20.dp)
                 .height(IntrinsicSize.Min)
         ) {
             Box(
@@ -826,13 +844,16 @@ private fun EditorialLeadSkeleton() {
 private fun FocusRowSkeleton(showTopDivider: Boolean) {
     Column(modifier = Modifier.fillMaxWidth()) {
         if (showTopDivider) {
-            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+            HairlineDivider(
+                startIndent = TODAY_HORIZONTAL_PADDING,
+                endIndent = TODAY_HORIZONTAL_PADDING
+            )
         }
         ShimmerHost {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp, vertical = 14.dp)
+                    .padding(horizontal = TODAY_HORIZONTAL_PADDING, vertical = 17.dp)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
