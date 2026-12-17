@@ -227,4 +227,133 @@ class ArticleSummaryRepositoryTest {
         assertEquals(0, closed.spanStyles[0].start)
         assertEquals(4, closed.spanStyles[0].end)
     }
+
+    @Test
+    fun `内容类型识别准确区分论文、开源仓库、版本发布与通用文章`() {
+        // 论文域名与路径
+        assertEquals(
+            SummaryContentType.PAPER,
+            detectSummaryContentType("https://arxiv.org/abs/2501.12345")
+        )
+        assertEquals(
+            SummaryContentType.PAPER,
+            detectSummaryContentType("https://huggingface.co/papers/2501.12345")
+        )
+        assertEquals(
+            SummaryContentType.PAPER,
+            detectSummaryContentType("https://openreview.net/forum?id=abc123")
+        )
+        assertEquals(
+            SummaryContentType.PAPER,
+            detectSummaryContentType("https://www.nature.com/articles/s41586-025-00001-x")
+        )
+
+        // 开源项目与模型仓库主页
+        assertEquals(
+            SummaryContentType.REPO,
+            detectSummaryContentType("https://github.com/deepseek-ai/DeepSeek-R1")
+        )
+        assertEquals(
+            SummaryContentType.REPO,
+            detectSummaryContentType("https://github.com/owner/repo/blob/main/README.md")
+        )
+        assertEquals(
+            SummaryContentType.REPO,
+            detectSummaryContentType("https://huggingface.co/deepseek-ai/DeepSeek-R1")
+        )
+
+        // Release / Changelog 优先于 REPO
+        assertEquals(
+            SummaryContentType.RELEASE,
+            detectSummaryContentType("https://github.com/owner/repo/releases/tag/v2.4.0")
+        )
+        assertEquals(
+            SummaryContentType.RELEASE,
+            detectSummaryContentType("https://example.com/docs/changelog")
+        )
+        assertEquals(
+            SummaryContentType.RELEASE,
+            detectSummaryContentType(
+                url = "https://openai.com/index/gpt-5/",
+                title = "Introducing GPT-5"
+            )
+        )
+
+        // 非仓库路径与普通博客不应误判
+        assertEquals(
+            SummaryContentType.GENERAL,
+            detectSummaryContentType("https://github.com/owner/repo/issues/42")
+        )
+        assertEquals(
+            SummaryContentType.GENERAL,
+            detectSummaryContentType("https://github.com/owner/repo/pull/99")
+        )
+        assertEquals(
+            SummaryContentType.GENERAL,
+            detectSummaryContentType("https://github.com/trending")
+        )
+        assertEquals(
+            SummaryContentType.GENERAL,
+            detectSummaryContentType("https://huggingface.co/blog/moe")
+        )
+        assertEquals(
+            SummaryContentType.GENERAL,
+            detectSummaryContentType("https://martinfowler.com/articles/microservices.html", title = "Microservices")
+        )
+    }
+
+    @Test
+    fun `自托管论文按标题或正文结构兜底识别且不误杀普通博客`() {
+        assertEquals(
+            SummaryContentType.PAPER,
+            detectSummaryContentType(
+                url = "https://my-lab.example.com/scaling-law",
+                title = "[2503.01234] Scaling Test-Time Compute"
+            )
+        )
+        assertEquals(
+            SummaryContentType.PAPER,
+            detectSummaryContentType(
+                url = "https://my-lab.example.com/paper.html",
+                title = "Sparse Attention",
+                body = "Abstract\nWe propose a new sparse attention.\n1. Introduction\nExperiments and ablation show 2x speedup."
+            )
+        )
+        // 普通文章仅提到一次 benchmark 不触发 PAPER
+        assertEquals(
+            SummaryContentType.GENERAL,
+            detectSummaryContentType(
+                url = "https://blog.example.com/db-tuning",
+                title = "SQLite Tuning Notes",
+                body = "This benchmark compares WAL mode with rollback journal in mobile apps."
+            )
+        )
+        // 非法或空 URL 安全兜底不抛异常
+        assertEquals(SummaryContentType.GENERAL, detectSummaryContentType("not a valid url :::"))
+    }
+
+    @Test
+    fun `系统提示词按内容类型与语言追加专项指引且保持 JSON 契约一致`() {
+        assertEquals(
+            ArticleSummaryRepository.SYSTEM_PROMPT_ZH,
+            buildSystemPrompt(SummaryContentType.GENERAL, isEnglish = false)
+        )
+        assertEquals(
+            ArticleSummaryRepository.SYSTEM_PROMPT_EN,
+            buildSystemPrompt(SummaryContentType.GENERAL, isEnglish = true)
+        )
+
+        val paperZh = buildSystemPrompt(SummaryContentType.PAPER, isEnglish = false)
+        assertTrue(paperZh.startsWith(ArticleSummaryRepository.SYSTEM_PROMPT_ZH))
+        assertTrue(paperZh.contains("学术论文"))
+        assertTrue(paperZh.contains("消融"))
+
+        val repoEn = buildSystemPrompt(SummaryContentType.REPO, isEnglish = true)
+        assertTrue(repoEn.startsWith(ArticleSummaryRepository.SYSTEM_PROMPT_EN))
+        assertTrue(repoEn.contains("Open-source Repository"))
+
+        val releaseZh = buildSystemPrompt(SummaryContentType.RELEASE, isEnglish = false)
+        assertTrue(releaseZh.startsWith(ArticleSummaryRepository.SYSTEM_PROMPT_ZH))
+        assertTrue(releaseZh.contains("版本发布"))
+    }
 }

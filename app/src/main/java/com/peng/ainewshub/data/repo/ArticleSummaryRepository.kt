@@ -186,7 +186,12 @@ class ArticleSummaryRepository(
                 }
 
                 val isEnglish = normLang.startsWith("en")
-                val systemPrompt = if (isEnglish) SYSTEM_PROMPT_EN else SYSTEM_PROMPT_ZH
+                val contentType = detectSummaryContentType(
+                    url = clean.ifEmpty { url },
+                    title = title,
+                    body = prepared.text
+                )
+                val systemPrompt = buildSystemPrompt(contentType = contentType, isEnglish = isEnglish)
                 val userPrompt = buildUserPrompt(title, prepared.text, isEnglish)
 
                 val chatResult = if (onStreamProgress != null) {
@@ -274,7 +279,7 @@ class ArticleSummaryRepository(
         internal const val DEFAULT_MAX_CHARS = 12_000
         private const val TRUNCATE_MARKER = "\n\n[...]\n\n"
 
-        private val SYSTEM_PROMPT_ZH = """
+        internal val SYSTEM_PROMPT_ZH = """
             你是一个资深的科技与 AI 领域编辑。请阅读用户提供的网页正文，提炼出高信息密度、忠于原文且有洞察力的中文结构化总结。
             严格输出一个合法的 JSON 对象，不要包含任何多余说明或 Markdown 代码块围栏，字段如下：
             {
@@ -295,7 +300,7 @@ class ArticleSummaryRepository(
             4. 技术术语、产品名、代码标识符保留英文原文，其余全部使用简体中文。
         """.trimIndent()
 
-        private val SYSTEM_PROMPT_EN = """
+        internal val SYSTEM_PROMPT_EN = """
             You are a senior tech and AI editor. Read the provided web article and produce a high-signal, faithful, and insightful structured summary in English.
             Output strictly a single valid JSON object with no extra text or Markdown code fences:
             {
@@ -315,6 +320,204 @@ class ArticleSummaryRepository(
             3. Never invent facts, numbers, or claims not supported by the source text.
         """.trimIndent()
     }
+}
+
+/**
+ * 网页内容类型 —— 用于在不改动输出 JSON Schema 与 UI 的前提下，
+ * 为不同信息形态的内容追加针对性的编辑提炼视角。
+ */
+internal enum class SummaryContentType {
+    PAPER,
+    REPO,
+    RELEASE,
+    GENERAL
+}
+
+private val PAPER_HOSTS = setOf(
+    "arxiv.org",
+    "ar5iv.labs.arxiv.org",
+    "arxiv-vanity.com",
+    "openreview.net",
+    "aclanthology.org",
+    "semanticscholar.org",
+    "paperswithcode.com",
+    "biorxiv.org",
+    "medrxiv.org",
+    "proceedings.neurips.cc",
+    "proceedings.mlr.press",
+    "dl.acm.org",
+    "ieeexplore.ieee.org"
+)
+
+private val CODE_FORGE_HOSTS = setOf("github.com", "gitlab.com", "gitee.com")
+
+private val CODE_FORGE_RESERVED_OWNERS = setOf(
+    "trending", "explore", "topics", "search", "marketplace", "sponsors",
+    "orgs", "settings", "notifications", "pulls", "issues", "features",
+    "pricing", "enterprise", "about", "blog", "login", "signup", "gist",
+    "collections", "events", "site", "stars", "codespaces", "copilot"
+)
+
+private val CODE_FORGE_NON_REPO_SUBPATHS = setOf(
+    "issues", "pull", "pulls", "discussions", "commit", "commits",
+    "compare", "actions", "projects", "wiki", "security", "pulse",
+    "graphs", "network", "stargazers", "watchers", "forks", "milestones",
+    "merge_requests", "snippets"
+)
+
+private val HF_NON_REPO_PREFIXES = setOf(
+    "papers", "blog", "spaces", "docs", "posts", "collections",
+    "tasks", "join", "login", "settings", "pricing", "enterprise", "learn"
+)
+
+private val PAPER_TITLE_REGEX = Regex("""(?i)\barxiv\s*:|\[\d{4}\.\d{4,5}\]""")
+private val PAPER_ABSTRACT_REGEX = Regex("""(?i)(?:^|\n)\s*abstract\b|\babstract\s*:""")
+private val PAPER_SECTION_SIGNALS = listOf(
+    Regex("""(?i)\bintroduction\b"""),
+    Regex("""(?i)\bmethodology\b|\bproposed method\b|\bour approach\b"""),
+    Regex("""(?i)\bexperiments?\b|\bevaluation\b"""),
+    Regex("""(?i)\bablation\b"""),
+    Regex("""(?i)\brelated work\b"""),
+    Regex("""(?i)\bbenchmarks?\b"""),
+    Regex("""(?i)\bconclusion\b"""),
+    Regex("""(?i)\bet al\."""),
+    Regex("""(?i)\breferences\b""")
+)
+
+private val RELEASE_PATH_SEGMENTS = setOf("releases", "release-notes", "changelog", "whats-new", "whatsnew")
+private val RELEASE_TITLE_REGEX = Regex(
+    """(?i)\b(?:release notes?|changelog|what'?s new|introducing|announcing|now generally available|is now available)\b""" +
+        """|\bv?\d+\.\d+(?:\.\d+)?\s*(?:release[ds]?|beta|rc\d*|launch|update)\b""" +
+        """|正式发布|重磅发布|更新日志|版本发布|新版本"""
+)
+
+/**
+ * 基于 URL 结构与标题/正文特征识别内容类型（纯函数，无网络与 Android 依赖）。
+ * 优先按 URL 精确匹配，避免误伤；无法明确归类时回退 [SummaryContentType.GENERAL]。
+ */
+internal fun detectSummaryContentType(
+    url: String,
+    title: String = "",
+    body: String = ""
+): SummaryContentType {
+    val uri = runCatching { java.net.URI(url.trim()) }.getOrNull()
+    val host = uri?.host?.lowercase()?.removePrefix("www.").orEmpty()
+    val segments = uri?.path
+        ?.split('/')
+        ?.map { it.trim().lowercase() }
+        ?.filter { it.isNotEmpty() }
+        .orEmpty()
+
+    if (host.isNotEmpty()) {
+        // 1. 学术论文站点与预印本
+        if (host in PAPER_HOSTS) return SummaryContentType.PAPER
+        if (host == "huggingface.co" && segments.firstOrNull() == "papers") {
+            return SummaryContentType.PAPER
+        }
+        if ((host == "nature.com" || host == "science.org") &&
+            segments.firstOrNull() in setOf("articles", "doi")
+        ) {
+            return SummaryContentType.PAPER
+        }
+
+        // 2. 代码仓库 Release / Changelog 页（先于 REPO 判定，避免被仓库主页吞掉）
+        if (segments.any { it in RELEASE_PATH_SEGMENTS || it.startsWith("changelog.") }) {
+            return SummaryContentType.RELEASE
+        }
+
+        // 3. 开源项目 / 模型仓库主页与 README
+        if (host in CODE_FORGE_HOSTS && segments.size >= 2) {
+            val owner = segments[0]
+            val subPath = segments.getOrNull(2)
+            if (owner !in CODE_FORGE_RESERVED_OWNERS &&
+                (subPath == null || subPath !in CODE_FORGE_NON_REPO_SUBPATHS)
+            ) {
+                return SummaryContentType.REPO
+            }
+        }
+        if (host == "huggingface.co" && segments.size >= 2) {
+            val first = segments[0]
+            if (first !in HF_NON_REPO_PREFIXES && (first != "datasets" || segments.size >= 3)) {
+                return SummaryContentType.REPO
+            }
+        }
+    }
+
+    // 4. 标题 / 正文特征兜底（自托管论文页、官方发布公告等）
+    val cleanTitle = title.trim()
+    if (cleanTitle.isNotEmpty() && PAPER_TITLE_REGEX.containsMatchIn(cleanTitle)) {
+        return SummaryContentType.PAPER
+    }
+    val headSample = body.take(3_000)
+    if (headSample.isNotEmpty() && PAPER_ABSTRACT_REGEX.containsMatchIn(headSample)) {
+        val hits = PAPER_SECTION_SIGNALS.count { it.containsMatchIn(headSample) }
+        if (hits >= 2) return SummaryContentType.PAPER
+    }
+    if (cleanTitle.isNotEmpty() && RELEASE_TITLE_REGEX.containsMatchIn(cleanTitle)) {
+        return SummaryContentType.RELEASE
+    }
+
+    return SummaryContentType.GENERAL
+}
+
+/**
+ * 根据 [contentType] 与语言拼装系统提示词：
+ * 复用统一 JSON Schema 与硬规则，仅为特定内容形态追加高信噪比提炼视角。
+ */
+internal fun buildSystemPrompt(
+    contentType: SummaryContentType,
+    isEnglish: Boolean
+): String {
+    val base = if (isEnglish) ArticleSummaryRepository.SYSTEM_PROMPT_EN else ArticleSummaryRepository.SYSTEM_PROMPT_ZH
+    val addon = when (contentType) {
+        SummaryContentType.GENERAL -> return base
+        SummaryContentType.PAPER -> if (isEnglish) {
+            """
+            Content-type guidance (Research Paper):
+            - In tldr, state the core problem addressed, the main method/idea, and the headline empirical result.
+            - In key_points, prioritize: problem & motivation, core method/architecture innovation, key benchmark/ablation results (with concrete numbers), and open-source/reproducibility details if mentioned.
+            - In context_notes, focus on experimental assumptions, evaluation scope, compute/deployment overhead, or limitations. Skip any aspect not present in the source without guessing.
+            """.trimIndent()
+        } else {
+            """
+            本文类型专项指引（学术论文 / 研究报告）：
+            - tldr 需点明研究要解决的核心问题、核心方法/思路以及最关键的量化结论。
+            - key_points 优先围绕「问题与动机」「核心方法 / 架构创新」「关键实验与消融数据（保留具体指标）」「开源代码 / 数据集信息（如有）」展开。
+            - context_notes 侧重指出实验假设、评估边界、算力/工程落地成本或明确局限；原文未提及的方面直接跳过，切勿臆测。
+            """.trimIndent()
+        }
+        SummaryContentType.REPO -> if (isEnglish) {
+            """
+            Content-type guidance (Open-source Repository / Model):
+            - In tldr, clearly state what the project/model is, the pain point it solves, and its standout differentiator.
+            - In key_points, prioritize: core capabilities, technical architecture/how it works, benchmark/comparison highlights, and practical setup, requirements, or license details if stated.
+            - In context_notes, focus on best-fit engineering scenarios, adoption prerequisites, resource costs, or notable limitations. Skip any aspect not present in the source without guessing.
+            """.trimIndent()
+        } else {
+            """
+            本文类型专项指引（开源项目 / 模型仓库）：
+            - tldr 用一句话说清项目定位、解决什么痛点以及最突出的特色。
+            - key_points 优先围绕「核心功能与定位」「底层架构 / 实现原理」「与同类方案的差异或性能亮点」「接入方式、运行依赖或开源协议（如有）」展开。
+            - context_notes 侧重评估工程适用场景、使用门槛、资源开销或已知局限；原文未提及的方面直接跳过，切勿臆测。
+            """.trimIndent()
+        }
+        SummaryContentType.RELEASE -> if (isEnglish) {
+            """
+            Content-type guidance (Release Notes / Product Launch):
+            - In tldr, lead with the headline new capability, major change, or pricing/availability shift in this release.
+            - In key_points, prioritize: key new features & improvements, concrete benchmark/performance/pricing numbers, and breaking changes, compatibility, or rollout availability if mentioned.
+            - In context_notes, focus on practical upgrade value for developers, migration impact, or caveats worth watching. Skip any aspect not present in the source without guessing.
+            """.trimIndent()
+        } else {
+            """
+            本文类型专项指引（版本发布 / 产品更新公告）：
+            - tldr 直击本次发布最核心的新能力、重大变动或定价/开放策略变化。
+            - key_points 优先围绕「核心新增特性与改进」「关键基准数据、性能或价格变化」「破坏性变更、兼容性或可用范围（如有）」展开。
+            - context_notes 侧重分析对开发者的实际升级收益、迁移成本或待观察风险；原文未提及的方面直接跳过，切勿臆测。
+            """.trimIndent()
+        }
+    }
+    return "$base\n\n$addon"
 }
 
 /** 将 HTML 片段转为纯文本(供 ReaderArticleCache 命中路径复用)。 */
