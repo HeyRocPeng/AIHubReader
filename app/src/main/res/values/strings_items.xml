@@ -139,6 +139,15 @@
     <string name="favorites_tag_remove_cd">移除标签</string>
     <string name="favorites_tags_empty_hint">尚未添加标签</string>
     <string name="favorites_tags_recommend_hint">常用标签（点击复用）</string>
+    <string name="favorites_ai_suggest_action">✦ AI 建议</string>
+    <string name="favorites_ai_suggest_loading">分析中…</string>
+    <string name="favorites_ai_suggest_title">✦ AI 建议</string>
+    <string name="favorites_ai_suggest_apply_all">全部采纳</string>
+    <string name="favorites_ai_suggest_refresh_cd">重新生成建议</string>
+    <string name="favorites_ai_suggest_group_chip">分组：%1$s</string>
+    <string name="favorites_ai_suggest_new_group_chip">+ 新分组：%1$s</string>
+    <string name="favorites_ai_suggest_applied_all">建议已全部采纳</string>
+    <string name="favorites_ai_suggest_empty">暂无新的归类建议</string>
 
     <!-- ===== AI 总结历史 ===== -->
     <string name="ai_summaries_title">AI 总结</string>

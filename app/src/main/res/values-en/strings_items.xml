@@ -120,6 +120,15 @@
     <string name="favorites_tag_remove_cd">Remove tag</string>
     <string name="favorites_tags_empty_hint">No tags yet</string>
     <string name="favorites_tags_recommend_hint">Frequent tags (tap to reuse)</string>
+    <string name="favorites_ai_suggest_action">✦ AI Suggest</string>
+    <string name="favorites_ai_suggest_loading">Analyzing…</string>
+    <string name="favorites_ai_suggest_title">✦ AI Suggestions</string>
+    <string name="favorites_ai_suggest_apply_all">Apply all</string>
+    <string name="favorites_ai_suggest_refresh_cd">Regenerate suggestions</string>
+    <string name="favorites_ai_suggest_group_chip">Group: %1$s</string>
+    <string name="favorites_ai_suggest_new_group_chip">+ New group: %1$s</string>
+    <string name="favorites_ai_suggest_applied_all">All suggestions applied</string>
+    <string name="favorites_ai_suggest_empty">No new suggestions</string>
 
     <!-- ===== AI summaries history ===== -->
     <string name="ai_summaries_title">AI Summaries</string>

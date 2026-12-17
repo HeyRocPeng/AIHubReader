@@ -1,5 +1,10 @@
 package com.peng.ainewshub.ui.items
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -19,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -26,16 +32,20 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -51,7 +61,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.prefs.AiConfig
+import com.peng.ainewshub.data.prefs.AiConfigStore
+import com.peng.ainewshub.data.repo.FavoriteAiSuggestRepository
+import com.peng.ainewshub.data.repo.FavoriteAiSuggestion
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.reconcileSuggestionWithVocabulary
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.AppBottomSheet
 import com.peng.ainewshub.ui.components.AppDialog
@@ -60,6 +75,10 @@ import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
+import com.peng.ainewshub.ui.toUiError
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 private const val MAX_RECOMMENDED_TAGS = 12
@@ -96,8 +115,122 @@ fun FavoriteOrganizeSheet(
     val allTagCounts by remember { repo.observeAllTagCounts() }
         .collectAsStateWithLifecycle(initialValue = emptyList())
 
+    val aiConfigStore = remember(context) { AiConfigStore(context) }
+    val aiConfig by aiConfigStore.configFlow.collectAsStateWithLifecycle(initialValue = AiConfig())
+    val suggestRepo = remember(context) { FavoriteAiSuggestRepository(context) }
+    val suggestLang = remember(context.resources.configuration) {
+        val lang = context.resources.configuration.locales[0]?.language.orEmpty()
+        if (lang.equals("en", ignoreCase = true)) "en" else "zh"
+    }
+
     var newTagInput by rememberSaveable(url) { mutableStateOf("") }
     var showCreateGroupDialog by rememberSaveable(url) { mutableStateOf(false) }
+    var aiSuggestion by remember(url) { mutableStateOf<FavoriteAiSuggestion?>(null) }
+    var aiLoading by remember(url) { mutableStateOf(false) }
+    var suggestJob by remember(url) { mutableStateOf<Job?>(null) }
+
+    // 若本会话内曾为该文章生成过建议，先读取当前真实分组/标签快照，仅在仍有未采纳项时自动展开（零额外 token）
+    LaunchedEffect(url, suggestLang, aiConfig.isReady) {
+        if (!aiConfig.isReady || aiSuggestion != null) return@LaunchedEffect
+        val latestFavorite = repo.observeByUrl(url).first()
+        val latestGroups = repo.observeGroupsWithCount().first()
+        val latestAllTags = repo.observeAllTagCounts().first()
+        val latestActiveTags = repo.observeTagsForUrl(url).first()
+        val cached = suggestRepo.getCached(
+            url = url,
+            lang = suggestLang,
+            existingGroups = latestGroups.map { it.name },
+            existingTags = latestAllTags.map { it.tag },
+            activeTags = latestActiveTags
+        ) ?: return@LaunchedEffect
+        val latestGroupName = latestGroups.firstOrNull { it.id == latestFavorite?.groupId }?.name
+        val hasPendingGroup = cached.groupName != null &&
+            (latestGroupName == null || !latestGroupName.equals(cached.groupName, ignoreCase = true))
+        if (hasPendingGroup || cached.tags.isNotEmpty()) {
+            aiSuggestion = cached
+        }
+    }
+
+    val reconciledSuggestion = remember(aiSuggestion, groups, allTagCounts, activeTags) {
+        aiSuggestion?.let {
+            reconcileSuggestionWithVocabulary(
+                suggestion = it,
+                existingGroups = groups.map { g -> g.name },
+                existingTags = allTagCounts.map { t -> t.tag },
+                activeTags = activeTags
+            )
+        }
+    }
+
+    val currentGroupId = favorite?.groupId
+    val currentGroupName = remember(currentGroupId, groups) {
+        groups.firstOrNull { it.id == currentGroupId }?.name
+    }
+    val latestCurrentGroupName by rememberUpdatedState(currentGroupName)
+    val pendingGroupName = reconciledSuggestion?.groupName?.takeIf { suggested ->
+        currentGroupName == null || !currentGroupName.equals(suggested, ignoreCase = true)
+    }
+    val pendingGroupIsNew = reconciledSuggestion?.isNewGroup == true && pendingGroupName != null
+    val pendingTags = reconciledSuggestion?.tags.orEmpty()
+    val hasPendingSuggestion = pendingGroupName != null || pendingTags.isNotEmpty()
+
+    val applySuggestedGroup: suspend (String) -> Unit = { targetName ->
+        val existing = groups.firstOrNull { it.name.equals(targetName, ignoreCase = true) }
+        if (existing != null) {
+            repo.setGroup(url, existing.id)
+        } else {
+            val created = repo.createGroup(targetName)
+            if (created != null) {
+                repo.setGroup(url, created.id)
+            }
+        }
+    }
+
+    val triggerAiSuggest: (Boolean) -> Unit = { forceRefresh ->
+        if (aiLoading) {
+            suggestJob?.cancel()
+            suggestJob = null
+            aiLoading = false
+        } else {
+            val effectiveTitle = favorite?.title?.ifBlank { fallbackTitle } ?: fallbackTitle
+            val existingGroupNames = groups.map { it.name }
+            val existingTagNames = allTagCounts.map { it.tag }
+            val currentActiveTags = activeTags
+            aiLoading = true
+            suggestJob = scope.launch {
+                try {
+                    val result = suggestRepo.suggest(
+                        url = url,
+                        title = effectiveTitle,
+                        source = favorite?.source,
+                        lang = suggestLang,
+                        existingGroups = existingGroupNames,
+                        existingTags = existingTagNames,
+                        activeTags = currentActiveTags,
+                        config = aiConfig,
+                        forceRefresh = forceRefresh
+                    )
+                    result.onSuccess { suggestion ->
+                        aiSuggestion = suggestion
+                        haptics.tick()
+                        val latestGroup = latestCurrentGroupName
+                        val hasGroupDelta = suggestion.groupName != null &&
+                            (latestGroup == null || !latestGroup.equals(suggestion.groupName, ignoreCase = true))
+                        if (!hasGroupDelta && suggestion.tags.isEmpty()) {
+                            UiToasts.show(context.getString(R.string.favorites_ai_suggest_empty))
+                        }
+                    }.onFailure { err ->
+                        if (err !is CancellationException) {
+                            UiToasts.show(err.toUiError(context).message)
+                        }
+                    }
+                } finally {
+                    aiLoading = false
+                    suggestJob = null
+                }
+            }
+        }
+    }
 
     val recommendedTags = remember(allTagCounts, activeTags) {
         val activeLower = activeTags.map { it.lowercase() }.toSet()
@@ -155,7 +288,7 @@ fun FavoriteOrganizeSheet(
                 .verticalScroll(rememberScrollState())
                 .padding(start = 20.dp, end = 20.dp, bottom = 20.dp)
         ) {
-            // 顶部标题 + 完成
+            // 顶部标题 + AI 建议（按需） + 完成
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -166,16 +299,27 @@ fun FavoriteOrganizeSheet(
                     style = AppText.titleItem,
                     color = cs.onSurface
                 )
-                Text(
-                    text = stringResource(R.string.favorites_organize_done),
-                    style = AppText.body,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.primary,
-                    modifier = Modifier
-                        .clip(MaterialTheme.shapes.small)
-                        .clickable(onClick = onDismiss)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (aiConfig.isReady && aiSuggestion == null) {
+                        AiSuggestTriggerChip(
+                            loading = aiLoading,
+                            onClick = { triggerAiSuggest(true) }
+                        )
+                    }
+                    Text(
+                        text = stringResource(R.string.favorites_organize_done),
+                        style = AppText.body,
+                        fontWeight = FontWeight.SemiBold,
+                        color = cs.primary,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(onClick = onDismiss)
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
             }
 
             Spacer(Modifier.height(4.dp))
@@ -189,6 +333,44 @@ fun FavoriteOrganizeSheet(
 
             Spacer(Modifier.height(12.dp))
             HairlineDivider()
+
+            // AI 建议纸卡（仅触发后展示，浅暗同构轻暖纸卡）
+            AnimatedVisibility(
+                visible = aiConfig.isReady && reconciledSuggestion != null,
+                enter = fadeIn() + expandVertically(),
+                exit = fadeOut() + shrinkVertically()
+            ) {
+                Column {
+                    Spacer(Modifier.height(14.dp))
+                    AiSuggestionCard(
+                        pendingGroupName = pendingGroupName,
+                        pendingGroupIsNew = pendingGroupIsNew,
+                        pendingTags = pendingTags,
+                        loading = aiLoading,
+                        onApplyGroup = { name ->
+                            haptics.tick()
+                            scope.launch { applySuggestedGroup(name) }
+                        },
+                        onApplyTag = { tag ->
+                            haptics.tick()
+                            scope.launch { repo.addTag(url, tag) }
+                        },
+                        onApplyAll = if (hasPendingSuggestion) {
+                            {
+                                haptics.tick()
+                                val groupToApply = pendingGroupName
+                                val tagsToApply = pendingTags
+                                scope.launch {
+                                    if (groupToApply != null) applySuggestedGroup(groupToApply)
+                                    tagsToApply.forEach { repo.addTag(url, it) }
+                                }
+                            }
+                        } else null,
+                        onRefresh = { triggerAiSuggest(true) }
+                    )
+                }
+            }
+
             Spacer(Modifier.height(16.dp))
 
             // 分组区（单选）
@@ -211,7 +393,6 @@ fun FavoriteOrganizeSheet(
             }
             Spacer(Modifier.height(10.dp))
 
-            val currentGroupId = favorite?.groupId
             FlowRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -424,6 +605,184 @@ fun FavoriteOrganizeSheet(
                                 text = "+ #${item.tag}",
                                 style = AppText.bodySmall,
                                 color = cs.onSurface,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AiSuggestTriggerChip(
+    loading: Boolean,
+    onClick: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = cs.surfaceContainerLow,
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        tonalElevation = 0.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            if (loading) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(12.dp),
+                    strokeWidth = 1.6.dp,
+                    color = cs.primary
+                )
+                Text(
+                    text = stringResource(R.string.favorites_ai_suggest_loading),
+                    style = AppText.caption,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.onSurfaceVariant
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.favorites_ai_suggest_action),
+                    style = AppText.caption,
+                    fontWeight = FontWeight.Medium,
+                    color = cs.primary
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun AiSuggestionCard(
+    pendingGroupName: String?,
+    pendingGroupIsNew: Boolean,
+    pendingTags: List<String>,
+    loading: Boolean,
+    onApplyGroup: (String) -> Unit,
+    onApplyTag: (String) -> Unit,
+    onApplyAll: (() -> Unit)?,
+    onRefresh: () -> Unit
+) {
+    val cs = MaterialTheme.colorScheme
+    Surface(
+        shape = MaterialTheme.shapes.medium,
+        color = cs.surfaceContainerLow,
+        border = BorderStroke(1.dp, cs.outlineVariant),
+        tonalElevation = 0.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = stringResource(R.string.favorites_ai_suggest_title),
+                    style = AppText.caption,
+                    fontWeight = FontWeight.SemiBold,
+                    color = cs.primary
+                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (onApplyAll != null && !loading) {
+                        Text(
+                            text = stringResource(R.string.favorites_ai_suggest_apply_all),
+                            style = AppText.caption,
+                            fontWeight = FontWeight.SemiBold,
+                            color = cs.primary,
+                            modifier = Modifier
+                                .clip(MaterialTheme.shapes.small)
+                                .clickable(onClick = onApplyAll)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onRefresh),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        if (loading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(13.dp),
+                                strokeWidth = 1.6.dp,
+                                color = cs.primary
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = stringResource(R.string.favorites_ai_suggest_refresh_cd),
+                                tint = cs.onSurfaceVariant,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            if (pendingGroupName == null && pendingTags.isEmpty()) {
+                Text(
+                    text = stringResource(R.string.favorites_ai_suggest_applied_all),
+                    style = AppText.caption,
+                    color = cs.onSurfaceVariant
+                )
+            } else {
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    if (pendingGroupName != null) {
+                        val chipText = if (pendingGroupIsNew) {
+                            stringResource(R.string.favorites_ai_suggest_new_group_chip, pendingGroupName)
+                        } else {
+                            stringResource(R.string.favorites_ai_suggest_group_chip, pendingGroupName)
+                        }
+                        Surface(
+                            onClick = { onApplyGroup(pendingGroupName) },
+                            shape = MaterialTheme.shapes.small,
+                            color = cs.primary.copy(alpha = AppAlpha.badgeOverlay),
+                            border = BorderStroke(1.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline)),
+                            tonalElevation = 0.dp
+                        ) {
+                            Text(
+                                text = chipText,
+                                style = AppText.bodySmall,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.primary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                    pendingTags.forEach { tag ->
+                        Surface(
+                            onClick = { onApplyTag(tag) },
+                            shape = MaterialTheme.shapes.small,
+                            color = functionalPageColor(),
+                            border = BorderStroke(1.dp, cs.outlineVariant),
+                            tonalElevation = 0.dp
+                        ) {
+                            Text(
+                                text = "+ #$tag",
+                                style = AppText.bodySmall,
+                                color = cs.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
                         }
