@@ -26,6 +26,27 @@ interface ArticleSummaryDao {
     @Query("SELECT * FROM article_summaries ORDER BY generatedAt DESC")
     suspend fun getAll(): List<ArticleSummaryEntity>
 
+    /**
+     * 本地全局搜索粗筛：匹配标题、TL;DR、要点/背景注记 JSON、回退正文、域名或来源（不搜 reasoningContent）。
+     * 调用方须对 JSON 数组解包后做二次纯文本校验，过滤命中 JSON 语法字符的假阳性。
+     * [pattern] 由调用方统一转义 `%` / `_` / `\` 并小写后传入（配 `ESCAPE '\'`）。
+     */
+    @Query(
+        """
+        SELECT * FROM article_summaries
+        WHERE LOWER(title) LIKE :pattern ESCAPE '\'
+           OR LOWER(tldr) LIKE :pattern ESCAPE '\'
+           OR LOWER(keyPointsJson) LIKE :pattern ESCAPE '\'
+           OR LOWER(contextNotesJson) LIKE :pattern ESCAPE '\'
+           OR LOWER(fallbackText) LIKE :pattern ESCAPE '\'
+           OR LOWER(host) LIKE :pattern ESCAPE '\'
+           OR LOWER(COALESCE(source, '')) LIKE :pattern ESCAPE '\'
+        ORDER BY generatedAt DESC
+        LIMIT :limit
+        """
+    )
+    fun search(pattern: String, limit: Int): Flow<List<ArticleSummaryEntity>>
+
     /** 按复合主键查单条缓存。 */
     @Query("SELECT * FROM article_summaries WHERE cleanUrl = :cleanUrl AND lang = :lang LIMIT 1")
     suspend fun get(cleanUrl: String, lang: String): ArticleSummaryEntity?

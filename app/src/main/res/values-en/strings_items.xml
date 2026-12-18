@@ -51,11 +51,16 @@
     <string name="search_clear_history_title">Clear search history?</string>
     <string name="search_clear_history_message">All search history will be deleted. This can\'t be undone.</string>
     <!-- Dedicated on-device search page (local index; entered from the floating block on Today or a trends/cloud word tap) -->
-    <string name="local_search_hint">Search browsed feeds…</string>
+    <string name="local_search_hint">Search feeds, favorites, excerpts &amp; summaries…</string>
     <string name="local_search_intro_title">On-device search</string>
-    <string name="local_search_intro_subtitle">An index is built automatically as you browse feeds online — search titles and summaries you\'ve seen</string>
+    <string name="local_search_intro_subtitle">Search browsed feeds, favorites, read later, excerpts, and AI summaries</string>
     <string name="search_local_empty_title">Nothing found on this device</string>
-    <string name="search_local_empty_subtitle">The on-device index only covers feeds you\'ve browsed — try another keyword</string>
+    <string name="search_local_empty_subtitle">No matches in local feeds, favorites, read later, excerpts, or summaries — try another keyword</string>
+    <string name="local_search_scope_news">Feeds</string>
+    <string name="local_search_section_personal">My library</string>
+    <string name="local_search_section_news">Feed archive</string>
+    <string name="local_search_expand_personal">Show all %1$d saved items</string>
+    <string name="local_search_excerpt_note_prefix">Note: </string>
     <!-- Trailing link of the search page trending section → hotwords page -->
     <string name="search_trends_full_list">Full list</string>
     <!-- On-device search result count -->

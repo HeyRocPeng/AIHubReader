@@ -46,6 +46,20 @@ class ReadLaterRepositoryTest {
         override suspend fun getAll(): List<ReadLaterEntity> =
             store.value.values.sortedByDescending { it.addedAt }
 
+        override fun search(pattern: String, limit: Int): Flow<List<ReadLaterEntity>> {
+            val needle = pattern.removePrefix("%").removeSuffix("%").lowercase()
+            return store.map { map ->
+                map.values
+                    .filter {
+                        it.title.lowercase().contains(needle) ||
+                            it.host.lowercase().contains(needle) ||
+                            (it.source?.lowercase()?.contains(needle) == true)
+                    }
+                    .sortedByDescending { it.addedAt }
+                    .take(limit)
+            }
+        }
+
         override suspend fun upsert(entity: ReadLaterEntity) {
             store.value = store.value + (entity.url to entity)
         }

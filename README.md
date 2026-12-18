@@ -105,7 +105,7 @@ All 8 source lists read from the companion data pipeline's archived snapshots (o
 
 Opened from the More icon in the Today masthead, organized into three clear groups — **Explore** (Sources, Hotwords, AI Weekly, Daily Archive), **My Library** (Read Later, Favorites, AI Summaries, Browsing History), and **Preferences** (AI Service, Settings, About):
 
-- **On-device search**: opened from the Today masthead, querying a local Room index built automatically as you browse the 8 sources — read items dim, and Hotwords / word-cloud taps hand keywords straight into search
+- **On-device search**: opened from the Today masthead, querying both your personal library (Favorites with groups & tags, Read Later, Excerpts & notes, and saved AI summaries) and the local Room feed index built as you browse the 8 sources — personal items surface first with scope filters, in-place excerpt/summary review sheets, and cross-asset URL deduplication; Hotwords / word-cloud taps hand keywords straight into search
 - **Read state & offline fallback**: opened items dim across every feed (delete a history entry to un-read); archive snapshots write through to a disk cache so cold starts offline still render the last fetched edition
 - **In-app update check & install** (About page) against GitHub Releases — downloads the APK with live progress (cancellable) and hands off to the system installer, falling back to the Release page on failure
 - **Receive shared web links**: share any URL or text containing a link from other apps via the Android share sheet — confirms the domain and full URL to **Open** in the built-in WebView or **Add to Read Later**

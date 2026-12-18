@@ -127,6 +127,28 @@ interface FavoriteDao {
     @Query("SELECT * FROM favorite_tags ORDER BY favoriteUrl ASC, tag ASC")
     suspend fun getAllTags(): List<FavoriteTagEntity>
 
+    /**
+     * 本地全局搜索：匹配收藏标题、域名、来源、所属分组名或关联标签（按收藏时间倒序）。
+     * [pattern] 由调用方统一转义 `%` / `_` / `\` 并小写后传入（配 `ESCAPE '\'`）。
+     */
+    @Query(
+        """
+        SELECT f.* FROM favorites f
+        LEFT JOIN favorite_groups g ON f.groupId = g.id
+        WHERE LOWER(f.title) LIKE :pattern ESCAPE '\'
+           OR LOWER(f.host) LIKE :pattern ESCAPE '\'
+           OR LOWER(COALESCE(f.source, '')) LIKE :pattern ESCAPE '\'
+           OR LOWER(COALESCE(g.name, '')) LIKE :pattern ESCAPE '\'
+           OR EXISTS (
+               SELECT 1 FROM favorite_tags t
+               WHERE t.favoriteUrl = f.url AND LOWER(t.tag) LIKE :pattern ESCAPE '\'
+           )
+        ORDER BY f.savedAt DESC
+        LIMIT :limit
+        """
+    )
+    fun search(pattern: String, limit: Int): Flow<List<FavoriteEntity>>
+
     /** 插入或整体替换（主键冲突时 REPLACE）。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: FavoriteEntity)

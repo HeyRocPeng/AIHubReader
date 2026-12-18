@@ -46,6 +46,22 @@ interface ReadLaterDao {
     @Query("SELECT * FROM read_later ORDER BY addedAt DESC")
     suspend fun getAll(): List<ReadLaterEntity>
 
+    /**
+     * 本地全局搜索：匹配稍后读标题、域名或来源（按加入时间倒序）。
+     * [pattern] 由调用方统一转义 `%` / `_` / `\` 并小写后传入（配 `ESCAPE '\'`）。
+     */
+    @Query(
+        """
+        SELECT * FROM read_later
+        WHERE LOWER(title) LIKE :pattern ESCAPE '\'
+           OR LOWER(host) LIKE :pattern ESCAPE '\'
+           OR LOWER(COALESCE(source, '')) LIKE :pattern ESCAPE '\'
+        ORDER BY addedAt DESC
+        LIMIT :limit
+        """
+    )
+    fun search(pattern: String, limit: Int): Flow<List<ReadLaterEntity>>
+
     /** 插入或整体替换。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ReadLaterEntity)

@@ -34,6 +34,24 @@ interface ArticleExcerptDao {
     @Query("SELECT * FROM article_excerpts ORDER BY createdAt DESC, id DESC")
     suspend fun getAll(): List<ArticleExcerptEntity>
 
+    /**
+     * 本地全局搜索：匹配摘录正文、个人想法、文章标题、域名或来源（按创建时间倒序）。
+     * [pattern] 由调用方统一转义 `%` / `_` / `\` 并小写后传入（配 `ESCAPE '\'`）。
+     */
+    @Query(
+        """
+        SELECT * FROM article_excerpts
+        WHERE LOWER(quote) LIKE :pattern ESCAPE '\'
+           OR LOWER(note) LIKE :pattern ESCAPE '\'
+           OR LOWER(title) LIKE :pattern ESCAPE '\'
+           OR LOWER(host) LIKE :pattern ESCAPE '\'
+           OR LOWER(COALESCE(source, '')) LIKE :pattern ESCAPE '\'
+        ORDER BY createdAt DESC, id DESC
+        LIMIT :limit
+        """
+    )
+    fun search(pattern: String, limit: Int): Flow<List<ArticleExcerptEntity>>
+
     /** 插入单条摘录，返回自增 ID。 */
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: ArticleExcerptEntity): Long

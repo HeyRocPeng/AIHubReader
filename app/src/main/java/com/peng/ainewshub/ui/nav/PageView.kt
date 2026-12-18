@@ -143,6 +143,8 @@ internal fun PageView(
         is Page.LocalSearch -> LocalSearchScreen(
             // 带词进入(热词/词云入口):首帧自动查询;今天页搜索入口为空串(转场落位后自动聚焦键盘)
             initialQuery = page.initialQuery,
+            excerptRepo = env.articleExcerptRepo,
+            darkTheme = darkTheme,
             onBack = onBack,
             // 结果直达 WebView;source 标签传条目自身来源(见 LocalSearchScreen)
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
