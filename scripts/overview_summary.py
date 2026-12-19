@@ -165,11 +165,11 @@ AGE_DECAY_3D_PLUS = 0.75
 GITHUB_VETERAN_STARS = 50000
 GITHUB_VETERAN_DAMPING = 0.85
 
-DIGEST_SYSTEM_PROMPT = """你是 AI 行业日报的主编，负责为已经最终定稿的「今日焦点」Top10 撰写一段 180~260 字的综述。
+DIGEST_SYSTEM_PROMPT = """你是 AI 行业日报的主编，负责为已经最终定稿的「今日焦点」Top10 撰写 2~3 个自然段、总计 180~260 字的综述。
 
 【硬性要求】
 1. 严禁提及下方 Top10 列表之外的任何新闻、模型、公司、论文或项目——每一处事实和主体都必须能在下方列表中找到对应条目。
-2. 结论先行，首句直接点出今天分量最重的 1 条事件或主线，随后挑最具代表性的 4~6 条自然串联成 2~3 条横向脉络（如模型发布、开源/工程化、算力/资本/安全等），不要 10 条逐一点名写成流水账，严格控制在 300 字以内（绝对不得超过 320 字）。
+2. 结论先行，按 2~3 个自然段输出，段间用单个 \\n 分隔（不要用空行、编号或列表符）：第 1 段直入今天分量最重的 1 条事件或主线（约 60~100 字）；随后 1~2 段各写一条横向脉络（如模型发布、开源/工程化、算力/资本/安全等），挑最具代表性的 4~6 条自然串联，不要 10 条逐一点名写成流水账，总字数严格控制在 300 字以内（绝对不得超过 320 字）。
 3. 克制直白，不用「今天AI圈精彩纷呈」「值得关注」「引发热议」「综上所述」等模板套话，不写「列表显示」「以上条目」等旁白。
 4. 只输出一个 JSON 对象，不要输出任何其它内容：{"digest": "..."}"""
 
@@ -1268,21 +1268,37 @@ def _collect_prior_overviews(out_dir, data_today, previous_overview, recent_over
 
 # ===== 入口 =====
 
+def _strip_meta_preserve_paragraphs(text):
+    """按段落剥离旁白并保留段间单个换行(strip_meta_sentences 本身会 strip 掉段间 \\n)。"""
+    raw = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    paragraphs = []
+    for line in raw.split("\n"):
+        line = line.strip()
+        if not line:
+            continue
+        cleaned = strip_meta_sentences(line).strip()
+        if cleaned:
+            paragraphs.append(cleaned)
+    return "\n".join(paragraphs)
+
+
 def _trim_digest(text, max_chars=DIGEST_MAX_CHARS):
-    """收紧今日综述字数并清理全角破折号:超长时优先按句末标点自然截断。"""
-    cleaned = re.sub(r"\s*——\s*", " -- ", (text or "").strip())
+    """收紧今日综述字数并清理全角破折号:保留段间单个换行,超长时优先按句末标点自然截断。"""
+    cleaned = (text or "").replace("\r\n", "\n").replace("\r", "\n").strip()
+    cleaned = re.sub(r"[ \t]*——[ \t]*", " -- ", cleaned)
+    cleaned = re.sub(r"\n{2,}", "\n", cleaned)
     if len(cleaned) <= max_chars:
         return cleaned
     head = cleaned[:max_chars]
     # 在上限内找最后一个句末标点(。！？),不半句腰斩
     best = max(head.rfind("。"), head.rfind("！"), head.rfind("？"))
     if best >= DIGEST_TRIM_MIN_CHARS:
-        return head[:best + 1]
+        return head[:best + 1].rstrip()
     # 兜底:退到逗号/分号并补句号
     best_comma = max(head.rfind("，"), head.rfind("；"))
     if best_comma >= DIGEST_TRIM_MIN_CHARS:
-        return head[:best_comma] + "。"
-    return head.rstrip("，,；;、 ") + "。"
+        return head[:best_comma].rstrip() + "。"
+    return head.rstrip("，,；;、 \n\t") + "。"
 
 
 def _generate_aligned_digest(items, data_today, base_url, model, api_key, fallback_digest=""):
@@ -1304,14 +1320,14 @@ def _generate_aligned_digest(items, data_today, base_url, model, api_key, fallba
             DIGEST_SYSTEM_PROMPT, "\n".join(lines), base_url, model, api_key,
             timeout=60, temperature=0.3, expect="object",
         )
-        digest = _trim_digest(strip_meta_sentences(str(resp.get("digest") or "").strip()))
+        digest = _trim_digest(_strip_meta_preserve_paragraphs(str(resp.get("digest") or "")))
         if len(digest) >= 40:
             return digest
         print(f"[OVERVIEW] 二次综述过短({len(digest)}字),回退首次综述", file=sys.stderr)
     except Exception as e:
         print(f"[OVERVIEW] 二次综述生成失败(回退首次综述):{type(e).__name__}: {e}",
               file=sys.stderr)
-    return _trim_digest(fallback_digest)
+    return _trim_digest(_strip_meta_preserve_paragraphs(fallback_digest))
 
 
 def generate_overview(out_dir, now, previous_overview=None, batch_ms=None, stats=None,

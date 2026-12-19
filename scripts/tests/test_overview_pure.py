@@ -1371,3 +1371,53 @@ def test_trim_digest_超长按句界截断并规范破折号():
     assert len(trimmed) <= 320
     assert trimmed.endswith("。")
     assert "——" not in trimmed and " -- " in trimmed
+
+
+def test_strip_meta_preserve_paragraphs_保留段间换行并剥离旁白():
+    raw = (
+        "OpenAI 发布 GPT-Live-1.2，但输入未披露具体定价。\r\n\r\n"
+        "输入未提及更多细节。\n"
+        "Google 同步推送 Gemini Helium，Meta 开源 30B 模型。"
+    )
+    cleaned = ov._strip_meta_preserve_paragraphs(raw)
+    assert cleaned == (
+        "OpenAI 发布 GPT-Live-1.2。\n"
+        "Google 同步推送 Gemini Helium，Meta 开源 30B 模型。"
+    )
+
+
+def test_trim_digest_多段保留换行并在超长时句界截断():
+    short_multi = "第一段重点发布——格局变化。\n\n第二段横向脉络补充。"
+    assert ov._trim_digest(short_multi, max_chars=320) == (
+        "第一段重点发布 -- 格局变化。\n第二段横向脉络补充。"
+    )
+
+    p1 = "第一段主线事件说明，影响整个实时交互赛道。" * 3
+    p2 = "第二段模型侧进展，多家大厂同日推出新版本。" * 3
+    p3 = "第三段安全与治理动态持续收紧，行业进入新阶段。" * 10
+    trimmed = ov._trim_digest(f"{p1}\n{p2}\n{p3}", max_chars=320)
+    assert len(trimmed) <= 320
+    assert "\n" in trimmed
+    assert trimmed.startswith(f"{p1}\n{p2}\n")
+    assert trimmed.endswith("。")
+
+
+def test_generate_aligned_digest_保留多段换行(monkeypatch):
+    monkeypatch.setattr(
+        ov.ai_client,
+        "call_llm",
+        lambda *args, **kwargs: {
+            "digest": (
+                "OpenAI 发布 GPT-Live-1.2，ChatGPT 与 API 同步上线全双工视频。\n\n"
+                "模型侧同日还有 Google 推送 Gemini Helium，但原文未披露具体价格。\n"
+                "安全与治理同步收紧，Anthropic 屏蔽部分研究类请求。"
+            )
+        },
+    )
+    items = [{"source": "hackernews", "title": "OpenAI GPT-Live-1.2", "comment": "重大发布", "breaking": True}]
+    digest = ov._generate_aligned_digest(items, DAY, "http://x", "m", "k")
+    assert digest.split("\n") == [
+        "OpenAI 发布 GPT-Live-1.2，ChatGPT 与 API 同步上线全双工视频。",
+        "模型侧同日还有 Google 推送 Gemini Helium。",
+        "安全与治理同步收紧，Anthropic 屏蔽部分研究类请求。",
+    ]
