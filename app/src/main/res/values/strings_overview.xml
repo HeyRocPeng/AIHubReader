@@ -29,7 +29,7 @@
     <!-- 源摘要条目数为 0 时的不带计数变体 -->
     <string name="today_source_view_all_plain">查看全部</string>
     <!-- 长综述折叠的展开/收起按钮(仅溢出时渲染) -->
-    <string name="overview_digest_expand">展开</string>
+    <string name="overview_digest_expand">展开全文</string>
     <string name="overview_digest_collapse">收起</string>
 
     <!-- 页脚:生成时间 / 数据截至 / 源计数 / 缺源标注(段间「 · 」为标点,两语言一致,留代码) -->

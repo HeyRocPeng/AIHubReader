@@ -27,7 +27,7 @@
     <!-- Count-less variant when the source digest has 0 items -->
     <string name="today_source_view_all_plain">View all</string>
     <!-- Expand/collapse toggle for long digests (only rendered on overflow) -->
-    <string name="overview_digest_expand">Expand</string>
+    <string name="overview_digest_expand">Read more</string>
     <string name="overview_digest_collapse">Collapse</string>
 
     <string name="overview_generated_at">Generated at %1$s</string>

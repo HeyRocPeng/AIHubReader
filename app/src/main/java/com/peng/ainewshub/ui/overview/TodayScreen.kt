@@ -697,32 +697,44 @@ private val TODAY_SECTION_HEADER_PADDING = PaddingValues(
 /** 回顶按钮出现阈值:滚过综述与头版区域后显示。 */
 private const val SHOW_BACK_TO_TOP_FROM_INDEX = 3
 
-/** 与新版左红线社论引文带同构的综述骨架。 */
+/** 与方案 A(左红线仅贴合正文)同构的综述骨架。 */
 @Composable
 private fun EditorialLeadSkeleton() {
     val cs = MaterialTheme.colorScheme
     ShimmerHost {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(start = TODAY_HORIZONTAL_PADDING, end = TODAY_HORIZONTAL_PADDING, top = 18.dp, bottom = 20.dp)
-                .height(IntrinsicSize.Min)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(cs.outlineVariant)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 ShimmerBox(modifier = Modifier.size(84.dp, 10.dp), cornerRadius = 4.dp)
-                Spacer(Modifier.height(10.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.96f).height(13.dp))
-                Spacer(Modifier.height(7.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(13.dp))
-                Spacer(Modifier.height(7.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.62f).height(13.dp))
+                ShimmerBox(modifier = Modifier.size(56.dp, 10.dp), cornerRadius = 4.dp)
+            }
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(cs.outlineVariant)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.96f).height(13.dp))
+                    Spacer(Modifier.height(7.dp))
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(13.dp))
+                    Spacer(Modifier.height(7.dp))
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.62f).height(13.dp))
+                }
             }
         }
     }

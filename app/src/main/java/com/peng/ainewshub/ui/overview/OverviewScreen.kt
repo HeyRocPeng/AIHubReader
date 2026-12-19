@@ -3,19 +3,20 @@ package com.peng.ainewshub.ui.overview
 import android.content.Context
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -23,6 +24,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +38,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
@@ -68,8 +77,11 @@ import java.util.Locale
  */
 
 /**
- * 首屏 AI 今日综述 —— 去卡片化的报刊社论引文带:
- * 左侧 2dp 报纸红竖线 + 小标 + 衬线正文,直接铺在纸面上,视觉重心克制不压首屏。
+ * 首屏 AI 今日综述 —— 去卡片化的报刊社论引文带(方案 A):
+ * 整块可点 + 右上角弱化「展开全文 / 收起」开关 + 仅贴合正文的 2dp 报纸红竖线;
+ * 优先尊重已有换行,无换行时按中文句末标点(引号/括号感知)逐句成段:
+ *  - 折叠态优先展示完整首段(极短首句顺带衔接第 2 段,最多 [DIGEST_COLLAPSED_LINES] 行兜底);
+ *  - 展开态逐段渲染,段间 8dp 呼吸间距。
  */
 @Composable
 internal fun OverviewLead(
@@ -92,29 +104,57 @@ internal fun OverviewLead(
         } else {
             { localExpanded = !localExpanded }
         }
-        var digestOverflowed by remember { mutableStateOf(false) }
+        val paragraphs = remember(digest.digest) {
+            splitDigestParagraphs(digest.digest)
+        }
+        val hasMultiParagraphs = paragraphs.size > 1
+        val collapsedPreview = remember(paragraphs) {
+            collapsedDigestPreview(paragraphs)
+        }
+        var singleOverflowed by remember(digest.digest) { mutableStateOf(false) }
+        val canExpand = hasMultiParagraphs || singleOverflowed
         val headerLabel = if (showEditionHeader) {
             digestHeadline(context, digest)
         } else {
             stringResource(R.string.today_digest_title)
         }
-        Row(
+        val toggleLabel = stringResource(
+            if (isExpanded) R.string.overview_digest_collapse else R.string.overview_digest_expand
+        )
+        val chevronRotation by animateFloatAsState(
+            targetValue = if (isExpanded) 180f else 0f,
+            animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+            label = "digest_chevron_rotation"
+        )
+        val barColor = cs.primary
+        val interactionSource = remember { MutableInteractionSource() }
+        val isPressed by interactionSource.collectIsPressedAsState()
+        val pressAlpha by animateFloatAsState(
+            targetValue = if (canExpand && isPressed) AppAlpha.primaryEmphasis else 1f,
+            animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
+            label = "digest_press_alpha"
+        )
+
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .then(
+                    if (canExpand) {
+                        Modifier.clickable(
+                            interactionSource = interactionSource,
+                            indication = null,
+                            onClickLabel = toggleLabel
+                        ) { toggle() }
+                    } else Modifier
+                )
                 .padding(start = horizontalPadding, end = horizontalPadding, top = 18.dp, bottom = 20.dp)
-                .height(IntrinsicSize.Min)
+                .graphicsLayer { alpha = pressAlpha }
+                .animateContentSize(spring(stiffness = Motion.SPRING_STIFFNESS))
         ) {
-            Box(
-                modifier = Modifier
-                    .width(2.dp)
-                    .fillMaxHeight()
-                    .background(cs.primary)
-            )
-            Spacer(Modifier.width(12.dp))
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .animateContentSize(spring(stiffness = Motion.SPRING_STIFFNESS))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = headerLabel,
@@ -123,37 +163,77 @@ internal fun OverviewLead(
                     color = cs.primary,
                     letterSpacing = TrackingWide,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.height(6.dp))
-                Text(
-                    text = digest.digest,
-                    style = AppText.body,
-                    color = cs.onSurface,
-                    maxLines = if (isExpanded) Int.MAX_VALUE else DIGEST_COLLAPSED_LINES,
                     overflow = TextOverflow.Ellipsis,
-                    onTextLayout = {
-                        digestOverflowed = if (isExpanded) {
-                            it.lineCount > DIGEST_COLLAPSED_LINES
-                        } else {
-                            it.hasVisualOverflow
+                    modifier = Modifier.weight(1f)
+                )
+                if (canExpand) {
+                    Spacer(Modifier.width(8.dp))
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = toggleLabel,
+                            style = AppText.caption,
+                            fontWeight = FontWeight.Medium,
+                            color = cs.onSurfaceVariant,
+                            maxLines = 1
+                        )
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier
+                                .size(14.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(7.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .drawBehind {
+                        val barWidth = 2.dp.toPx()
+                        val vInset = 3.dp.toPx()
+                        val barHeight = (size.height - vInset * 2f).coerceAtLeast(0f)
+                        if (barHeight > 0f) {
+                            drawRoundRect(
+                                color = barColor,
+                                topLeft = Offset(0f, vInset),
+                                size = Size(barWidth, barHeight),
+                                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f)
+                            )
                         }
                     }
-                )
-                if (digestOverflowed) {
-                    val toggleLabel = stringResource(
-                        if (isExpanded) R.string.overview_digest_collapse else R.string.overview_digest_expand
-                    )
-                    Spacer(Modifier.height(4.dp))
+                    .padding(start = 12.dp)
+            ) {
+                if (isExpanded && hasMultiParagraphs) {
+                    paragraphs.forEachIndexed { index, para ->
+                        if (index > 0) Spacer(Modifier.height(8.dp))
+                        Text(
+                            text = para,
+                            style = AppText.body,
+                            color = cs.onSurface
+                        )
+                    }
+                } else {
                     Text(
-                        text = toggleLabel,
-                        style = AppText.caption,
-                        fontWeight = FontWeight.SemiBold,
-                        color = cs.primary,
-                        modifier = Modifier
-                            .clip(MaterialTheme.shapes.extraSmall)
-                            .clickable(onClickLabel = toggleLabel) { toggle() }
-                            .padding(end = 12.dp, top = 4.dp, bottom = 2.dp)
+                        text = collapsedPreview.ifEmpty { digest.digest },
+                        style = AppText.body,
+                        color = cs.onSurface,
+                        maxLines = if (isExpanded) Int.MAX_VALUE else DIGEST_COLLAPSED_LINES,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = {
+                            if (!hasMultiParagraphs) {
+                                singleOverflowed = if (isExpanded) {
+                                    it.lineCount > DIGEST_COLLAPSED_LINES
+                                } else {
+                                    it.hasVisualOverflow
+                                }
+                            }
+                        }
                     )
                 }
             }
@@ -168,8 +248,70 @@ internal fun OverviewLead(
     }
 }
 
-/** digest 折叠行数(展开后不限):收紧至 3 行,首屏更快露出头版与重点。 */
-private const val DIGEST_COLLAPSED_LINES = 3
+/** 折叠态最大行数:优先完整显示首段,仅超长首句或单段长文时按 4 行兜底截断。 */
+private const val DIGEST_COLLAPSED_LINES = 4
+
+/** 折叠态极短首段阈值:首段短于该字数时顺带衔接第 2 段,避免折叠态只露 1--2 行信息偏薄。 */
+private const val DIGEST_SHORT_LEAD_CHARS = 45
+
+/**
+ * 将跨源「今日综述」切分为段落列表:
+ *  1. 若文本已包含换行,优先按换行分段并忽略空行,不做二次拆句;
+ *  2. 否则按中文句末标点(。！？)逐句切分,跳过成对引号/括号内的标点,
+ *     并把紧跟句末的闭引号/闭括号归入当前段(不识别英文句点 `.`,避免误切版本号/小数)。
+ */
+internal fun splitDigestParagraphs(text: String): List<String> {
+    val normalized = text.replace("\r\n", "\n").replace('\r', '\n').trim()
+    if (normalized.isEmpty()) return emptyList()
+    if ('\n' in normalized) {
+        return normalized.split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+    }
+
+    val result = mutableListOf<String>()
+    var depth = 0
+    var start = 0
+    var i = 0
+    val n = normalized.length
+    while (i < n) {
+        val c = normalized[i]
+        when {
+            c in OPEN_ENCLOSURES -> depth++
+            c in CLOSE_ENCLOSURES -> if (depth > 0) depth--
+            depth == 0 && c in ZH_SENTENCE_END -> {
+                var end = i + 1
+                while (end < n && (normalized[end] in ZH_SENTENCE_END || normalized[end] in CLOSE_ENCLOSURES)) {
+                    if (normalized[end] in CLOSE_ENCLOSURES && depth > 0) depth--
+                    end++
+                }
+                val seg = normalized.substring(start, end).trim()
+                if (seg.isNotEmpty()) result.add(seg)
+                start = end
+                i = end
+                continue
+            }
+        }
+        i++
+    }
+    if (start < n) {
+        val tail = normalized.substring(start).trim()
+        if (tail.isNotEmpty()) result.add(tail)
+    }
+    return result
+}
+
+/** 生成折叠态展示文案:首段够长直接展示首段;首段过短(<45 字)时衔接第 2 段(由 maxLines 兜底)。 */
+internal fun collapsedDigestPreview(paragraphs: List<String>): String {
+    if (paragraphs.isEmpty()) return ""
+    val first = paragraphs[0]
+    if (paragraphs.size >= 2 && first.length < DIGEST_SHORT_LEAD_CHARS) {
+        return first + paragraphs[1]
+    }
+    return first
+}
+
+private const val ZH_SENTENCE_END = "。！？"
+private const val OPEN_ENCLOSURES = "“‘「『（("
+private const val CLOSE_ENCLOSURES = "”’」』）)"
 
 /** 新上榜条目淡红闪现衰减时长(ms),克制提示不抢视线。 */
 private const val FRESH_FLASH_MS = 800
