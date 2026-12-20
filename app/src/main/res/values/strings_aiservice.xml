@@ -39,6 +39,7 @@
     <string name="aiservice_cost_unpriced">费用未定价</string>
     <!-- %1$s=输入 token 数,%2$s=输出 token 数,%3$d=调用次数,%4$s=费用文本 -->
     <string name="aiservice_usage_stats">输入 %1$s · 输出 %2$s · %3$d 次 · %4$s</string>
+    <string name="aiservice_usage_stats_compact">输入 %1$s · 输出 %2$s · %3$d 次</string>
     <string name="aiservice_cost_disclaimer">费用按官方刊例价估算,仅供参考</string>
     <!-- 货币格式:String.format 模式,小额 4 位小数 / 常规 2 位 -->
     <string name="aiservice_cost_fmt_precise">¥%1$.4f</string>

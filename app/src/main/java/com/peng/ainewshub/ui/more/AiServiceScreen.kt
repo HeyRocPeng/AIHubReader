@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.AppDialog
@@ -34,9 +35,11 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -60,6 +63,7 @@ import com.peng.ainewshub.ui.components.SettingsRow
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.toUiError
 import kotlinx.coroutines.launch
@@ -182,10 +186,13 @@ private fun AiServiceSection(
             onClick = { editingKey = true }
         )
         HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
-        SettingsRow(
-            title = testTitle,
-            subtitle = if (config.isReady) testSubtitle else requireConfigMsg,
-            trailing = if (testing) {
+        androidx.compose.foundation.layout.Box(
+            modifier = if (config.isReady) Modifier else Modifier.alpha(AppAlpha.readDim)
+        ) {
+            SettingsRow(
+                title = testTitle,
+                subtitle = if (config.isReady) testSubtitle else requireConfigMsg,
+                trailing = if (testing) {
                 {
                     CircularProgressIndicator(
                         modifier = Modifier.size(18.dp),
@@ -213,7 +220,8 @@ private fun AiServiceSection(
                     }
                 }
             }
-        )
+            )
+        }
     }
 
     if (editingKey) {
@@ -558,8 +566,8 @@ private fun UsageMetricCard(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = stringResource(
-                        R.string.aiservice_usage_stats,
-                        formatTokens(prompt), formatTokens(completion), calls, costText
+                        R.string.aiservice_usage_stats_compact,
+                        formatTokens(prompt), formatTokens(completion), calls
                     ),
                     style = AppText.caption,
                     color = cs.onSurfaceVariant,
@@ -660,13 +668,9 @@ private fun ApiKeyDialog(
     onDismiss: () -> Unit,
     onConfirm: (String) -> Unit
 ) {
-    var text by rememberSaveable { mutableStateOf(initial) }
-    var dirty by rememberSaveable { mutableStateOf(false) }
+    var text by rememberSaveable(initial) { mutableStateOf(initial) }
+    var dirty by rememberSaveable(initial) { mutableStateOf(false) }
     var visible by rememberSaveable { mutableStateOf(false) }
-    LaunchedEffect(initial) {
-        text = initial
-        dirty = false
-    }
 
     val hideLabel = stringResource(R.string.aiservice_hide)
     val showLabel = stringResource(R.string.aiservice_show)
@@ -707,7 +711,13 @@ private fun ApiKeyDialog(
                     Text(if (visible) hideLabel else showLabel)
                 }
             },
-            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Password,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = { if (!blankNoop) onConfirm(trimmed) }
+            ),
             modifier = Modifier.fillMaxWidth()
         )
     }

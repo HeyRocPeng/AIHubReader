@@ -34,6 +34,7 @@
     <string name="aiservice_cost_unpriced">Cost not priced</string>
     <!-- %1$s = input tokens, %2$s = output tokens, %3$d = calls, %4$s = cost text -->
     <string name="aiservice_usage_stats">Input %1$s · Output %2$s · %3$d calls · %4$s</string>
+    <string name="aiservice_usage_stats_compact">Input %1$s · Output %2$s · %3$d calls</string>
     <string name="aiservice_cost_disclaimer">Costs are estimated from official list prices, for reference only</string>
     <!-- Currency format: String.format patterns, 4 decimals for tiny amounts / 2 otherwise -->
     <string name="aiservice_cost_fmt_precise">¥%1$.4f</string>

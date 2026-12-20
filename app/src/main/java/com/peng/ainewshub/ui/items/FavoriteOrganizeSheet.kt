@@ -182,6 +182,12 @@ fun FavoriteOrganizeSheet(
             val created = repo.createGroup(targetName)
             if (created != null) {
                 repo.setGroup(url, created.id)
+            } else {
+                // 分组快照滞后导致重名创建返回 null 时，回退查询最新分组列表并绑定
+                val fallback = repo.observeGroupsWithCount().first().firstOrNull {
+                    it.name.equals(targetName, ignoreCase = true)
+                }
+                if (fallback != null) repo.setGroup(url, fallback.id)
             }
         }
     }
@@ -709,7 +715,7 @@ private fun AiSuggestionCard(
                     }
                     Box(
                         modifier = Modifier
-                            .size(24.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onRefresh),
                         contentAlignment = Alignment.Center

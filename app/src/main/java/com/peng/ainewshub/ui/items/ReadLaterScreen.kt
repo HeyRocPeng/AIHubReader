@@ -168,7 +168,6 @@ fun ReadLaterScreen(
                     isEnglish = entity.lang.startsWith("en", ignoreCase = true)
                 )
                 copyToClipboard(context, text)
-                UiToasts.show(context.getString(R.string.common_copied))
             },
             onOpenOriginal = {
                 activeSummary = null
@@ -493,20 +492,28 @@ private fun ReadLaterRow(
                     if (hasSummary && onOpenSummary != null) {
                         val badgeShape = MaterialTheme.shapes.extraSmall
                         Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
+                                .heightIn(min = 32.dp)
                                 .clip(badgeShape)
-                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
-                                .border(0.5.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline), badgeShape)
                                 .clickable(onClick = onOpenSummary)
-                                .padding(horizontal = 6.dp, vertical = 1.dp)
+                                .padding(horizontal = 2.dp, vertical = 4.dp)
                         ) {
-                            Text(
-                                text = stringResource(R.string.webview_action_summary),
-                                style = AppText.caption,
-                                fontWeight = FontWeight.Medium,
-                                color = cs.primary,
-                                maxLines = 1
-                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(badgeShape)
+                                    .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                                    .border(0.5.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline), badgeShape)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.webview_action_summary),
+                                    style = AppText.caption,
+                                    fontWeight = FontWeight.Medium,
+                                    color = cs.primary,
+                                    maxLines = 1
+                                )
+                            }
                         }
                     }
                 }

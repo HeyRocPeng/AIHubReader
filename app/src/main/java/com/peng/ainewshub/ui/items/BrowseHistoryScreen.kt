@@ -81,6 +81,7 @@ import com.peng.ainewshub.ui.components.DampedSwipeActionBox
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.SectionHeader
+import com.peng.ainewshub.ui.components.SegmentedOptionRow
 import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.archiveDateLabel
@@ -231,79 +232,21 @@ fun BrowseHistoryScreen(
     }
 }
 
-/** 浏览历史顶部「时间 / 域名」分段胶囊切换条 —— 随列表滚走，与设置页分段器同源。 */
+/** 浏览历史顶部「时间 / 域名」分段切换条 —— 直接复用设置页 [SegmentedOptionRow]。 */
 @Composable
 private fun HistoryGroupSegmentBar(
     groupByHost: Boolean,
     onSelectGroupByHost: (Boolean) -> Unit
 ) {
-    val cs = MaterialTheme.colorScheme
-    val cardColor = functionalCardColor()
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
-            .clip(CircleShape)
-            .background(cs.surfaceContainerHigh)
-            .border(0.8.dp, cs.outlineVariant, CircleShape)
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        HistorySegmentOption(
-            label = stringResource(R.string.history_group_by_time),
-            selected = !groupByHost,
-            cardColor = cardColor,
-            onClick = { onSelectGroupByHost(false) },
-            modifier = Modifier.weight(1f)
-        )
-        HistorySegmentOption(
-            label = stringResource(R.string.history_group_by_host),
-            selected = groupByHost,
-            cardColor = cardColor,
-            onClick = { onSelectGroupByHost(true) },
-            modifier = Modifier.weight(1f)
-        )
-    }
-}
-
-@Composable
-private fun HistorySegmentOption(
-    label: String,
-    selected: Boolean,
-    cardColor: Color,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val cs = MaterialTheme.colorScheme
-    val bg by animateColorAsState(
-        targetValue = if (selected) cardColor else Color.Transparent,
-        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
-        label = "history_seg_bg"
+    SegmentedOptionRow(
+        options = listOf(
+            stringResource(R.string.history_group_by_time),
+            stringResource(R.string.history_group_by_host)
+        ),
+        selectedIndex = if (groupByHost) 1 else 0,
+        onSelect = { idx -> onSelectGroupByHost(idx == 1) },
+        modifier = Modifier.padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 4.dp)
     )
-    val fg by animateColorAsState(
-        targetValue = if (selected) cs.primary else cs.onSurfaceVariant,
-        animationSpec = tween(Motion.SHORT, easing = Motion.EmphasizedDecel),
-        label = "history_seg_fg"
-    )
-    Surface(
-        onClick = onClick,
-        shape = CircleShape,
-        color = bg,
-        contentColor = fg,
-        tonalElevation = 0.dp,
-        shadowElevation = if (selected) 1.dp else 0.dp,
-        modifier = modifier.height(34.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = label,
-                style = AppText.caption,
-                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-    }
 }
 
 /** 列表底部状态:还有更多时转圈加载,已到末页显示"没有更多了"。 */

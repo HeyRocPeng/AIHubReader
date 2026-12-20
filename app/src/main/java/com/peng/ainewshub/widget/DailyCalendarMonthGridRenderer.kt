@@ -1,6 +1,7 @@
 package com.peng.ainewshub.widget
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
@@ -22,6 +23,14 @@ internal object DailyCalendarMonthGridRenderer {
     private const val HEADER_HEIGHT_DP = 18f
     private const val ROW_HEIGHT_DP = 21f
     private const val MAX_RENDER_DENSITY = 2.5f
+
+    fun renderForNightMode(localizedContext: Context, grid: MonthGridData, nightMode: Boolean): Bitmap {
+        val baseConfig = Configuration(localizedContext.resources.configuration)
+        val nightFlag = if (nightMode) Configuration.UI_MODE_NIGHT_YES else Configuration.UI_MODE_NIGHT_NO
+        baseConfig.uiMode = (baseConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK.inv()) or nightFlag
+        val themedContext = localizedContext.createConfigurationContext(baseConfig)
+        return render(themedContext, grid)
+    }
 
     fun render(localizedContext: Context, grid: MonthGridData): Bitmap {
         val density = localizedContext.resources.displayMetrics.density

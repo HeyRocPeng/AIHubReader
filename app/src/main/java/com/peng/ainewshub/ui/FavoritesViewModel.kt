@@ -3,10 +3,12 @@ package com.peng.ainewshub.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.FavoriteEntity
 import com.peng.ainewshub.data.db.FavoriteGroupWithCount
 import com.peng.ainewshub.data.db.FavoriteTagCount
 import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
+import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.FavoriteGroupFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.ui.webview.cleanShareUrl
@@ -26,7 +28,8 @@ data class FavoriteItemUi(
     val entity: FavoriteEntity,
     val groupName: String?,
     val tags: List<String>,
-    val hasSnapshot: Boolean = false
+    val hasSnapshot: Boolean = false,
+    val summary: ArticleSummaryEntity? = null
 )
 
 /**
@@ -49,7 +52,8 @@ data class FavoritesListSnapshot(
 @OptIn(ExperimentalCoroutinesApi::class)
 class FavoritesViewModel(
     private val repo: FavoritesRepository,
-    private val snapshotRepo: ArticleSnapshotRepository? = null
+    private val snapshotRepo: ArticleSnapshotRepository? = null,
+    private val summaryRepo: ArticleSummaryRepository? = null
 ) : ViewModel() {
 
     private val _selectedGroup = MutableStateFlow<FavoriteGroupFilter>(FavoriteGroupFilter.All)
@@ -89,6 +93,20 @@ class FavoritesViewModel(
         (snapshotRepo?.observeReadyCleanUrls() ?: flowOf(emptySet()))
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
+    private val summariesByCleanUrl: StateFlow<Map<String, ArticleSummaryEntity>> =
+        (summaryRepo?.observeAll() ?: flowOf(emptyList()))
+            .let { flow ->
+                kotlinx.coroutines.flow.combine(flow) { arr ->
+                    val list = arr[0]
+                    val map = HashMap<String, ArticleSummaryEntity>(list.size)
+                    for (e in list) {
+                        map.putIfAbsent(e.cleanUrl, e)
+                    }
+                    map as Map<String, ArticleSummaryEntity>
+                }
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyMap())
+
     private data class QueryParams(
         val group: FavoriteGroupFilter,
         val tag: String?,
@@ -118,15 +136,19 @@ class FavoritesViewModel(
                     ),
                     groups,
                     tagsByUrl,
-                    readySnapshotCleanUrls
-                ) { entities, total, groupList, tagMap, readyUrls ->
+                    combine(readySnapshotCleanUrls, summariesByCleanUrl) { readyUrls, summaryMap ->
+                        readyUrls to summaryMap
+                    }
+                ) { entities, total, groupList, tagMap, (readyUrls, summaryMap) ->
                     val groupNameMap = groupList.associate { it.id to it.name }
                     val uiItems = entities.map { entity ->
+                        val cleanUrl = cleanShareUrl(entity.url)
                         FavoriteItemUi(
                             entity = entity,
                             groupName = entity.groupId?.let { groupNameMap[it] },
                             tags = tagMap[entity.url].orEmpty(),
-                            hasSnapshot = cleanShareUrl(entity.url) in readyUrls
+                            hasSnapshot = cleanUrl in readyUrls,
+                            summary = summaryMap[cleanUrl]
                         )
                     }
                     FavoritesListSnapshot(
@@ -236,11 +258,12 @@ class FavoritesViewModel(
     /** Factory:把 MainActivity 构造的 Repository 注入 VM。 */
     class Factory(
         private val repo: FavoritesRepository,
-        private val snapshotRepo: ArticleSnapshotRepository? = null
+        private val snapshotRepo: ArticleSnapshotRepository? = null,
+        private val summaryRepo: ArticleSummaryRepository? = null
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
         override fun <T : ViewModel> create(modelClass: Class<T>): T =
-            FavoritesViewModel(repo, snapshotRepo) as T
+            FavoritesViewModel(repo, snapshotRepo, summaryRepo) as T
     }
 
     private companion object {

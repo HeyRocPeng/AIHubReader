@@ -4,6 +4,8 @@ import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.text.SpannableStringBuilder
 import android.text.Spanned
 import android.text.style.ForegroundColorSpan
@@ -53,8 +55,19 @@ internal object DailyCalendarWidgetRenderer {
                 monthIndex = snapshot.dateInfo.monthIndex,
                 todayDay = snapshot.dateInfo.dayOfMonth
             )
-            val bitmap = DailyCalendarMonthGridRenderer.render(localized, grid)
-            views.setImageViewBitmap(R.id.widget_month_grid, bitmap)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                val lightBmp = DailyCalendarMonthGridRenderer.renderForNightMode(localized, grid, nightMode = false)
+                val darkBmp = DailyCalendarMonthGridRenderer.renderForNightMode(localized, grid, nightMode = true)
+                views.setIcon(
+                    R.id.widget_month_grid,
+                    "setImageIcon",
+                    Icon.createWithBitmap(lightBmp),
+                    Icon.createWithBitmap(darkBmp)
+                )
+            } else {
+                val bitmap = DailyCalendarMonthGridRenderer.render(localized, grid)
+                views.setImageViewBitmap(R.id.widget_month_grid, bitmap)
+            }
         }
         bindCommonIntents(context, views, mode, appWidgetId)
         return views
@@ -77,24 +90,21 @@ internal object DailyCalendarWidgetRenderer {
         val edition = localized.getString(R.string.widget_edition_no, date.dayOfYear)
         val monthTwoDigit = String.format(Locale.US, "%02d", date.monthIndex + 1)
 
-        val primaryColor = ContextCompat.getColor(localized, R.color.widget_primary)
-        val inkColor = ContextCompat.getColor(localized, R.color.widget_ink)
-        val variantColor = ContextCompat.getColor(localized, R.color.widget_ink_variant)
+        val dayColorRes = if (date.isWeekend) R.color.widget_primary else R.color.widget_ink
+        val weekdayColorRes = if (date.isWeekend) R.color.widget_primary else R.color.widget_ink_variant
+        val weekdayStrongColorRes = if (date.isWeekend) R.color.widget_primary else R.color.widget_ink
+        val weekdayColor = ContextCompat.getColor(localized, weekdayColorRes)
         val goldColor = ContextCompat.getColor(localized, R.color.widget_gold)
-
-        val dayColor = if (date.isWeekend) primaryColor else inkColor
-        val weekdayColor = if (date.isWeekend) primaryColor else variantColor
-        val weekdayStrongColor = if (date.isWeekend) primaryColor else inkColor
         val showLunar = date.lunarLabel.isNotBlank() && isChineseLocale(localized)
 
         views.setTextViewText(R.id.widget_day_num, date.dayOfMonth.toString())
-        views.setTextColor(R.id.widget_day_num, dayColor)
+        setTextColorRes(views, R.id.widget_day_num, dayColorRes, localized)
 
         when (mode) {
             WidgetLayoutMode.WIDE_4X2 -> {
                 views.setTextViewText(R.id.widget_month_line, "${date.year} · $monthShort")
                 views.setTextViewText(R.id.widget_weekday_cn, weekdayFull)
-                views.setTextColor(R.id.widget_weekday_cn, weekdayColor)
+                setTextColorRes(views, R.id.widget_weekday_cn, weekdayColorRes, localized)
                 if (showLunar) {
                     views.setTextViewText(R.id.widget_lunar, date.lunarLabel)
                     views.setViewVisibility(R.id.widget_lunar, View.VISIBLE)
@@ -114,13 +124,18 @@ internal object DailyCalendarWidgetRenderer {
             WidgetLayoutMode.FULL_4X4 -> {
                 views.setTextViewText(R.id.widget_top_left, "${date.year} · $monthFull")
                 views.setTextViewText(R.id.widget_top_right, edition)
-                views.setTextViewText(R.id.widget_weekday_en, weekdayEn)
+                if (isChineseLocale(localized)) {
+                    views.setTextViewText(R.id.widget_weekday_en, weekdayEn)
+                    views.setViewVisibility(R.id.widget_weekday_en, View.VISIBLE)
+                } else {
+                    views.setViewVisibility(R.id.widget_weekday_en, View.GONE)
+                }
                 views.setTextViewText(R.id.widget_weekday_cn, weekdayFull)
-                views.setTextColor(R.id.widget_weekday_cn, weekdayStrongColor)
+                setTextColorRes(views, R.id.widget_weekday_cn, weekdayStrongColorRes, localized)
                 val lunarPct = if (showLunar) {
                     "${localized.getString(R.string.widget_lunar_prefix, date.lunarLabel)} · ${date.yearProgressPercent}%"
                 } else {
-                    "${date.year} · ${date.yearProgressPercent}%"
+                    "${date.yearProgressPercent}%"
                 }
                 views.setTextViewText(R.id.widget_lunar_pct, lunarPct)
             }
@@ -167,8 +182,6 @@ internal object DailyCalendarWidgetRenderer {
         appWidgetId: Int
     ) {
         val story = snapshot.leadStory
-        val primaryColor = ContextCompat.getColor(localized, R.color.widget_primary)
-        val goldColor = ContextCompat.getColor(localized, R.color.widget_gold)
 
         if (story != null) {
             views.setViewVisibility(R.id.widget_lead_online, View.VISIBLE)
@@ -181,7 +194,7 @@ internal object DailyCalendarWidgetRenderer {
                     R.id.widget_lead_kicker,
                     localized.getString(R.string.widget_lead_kicker)
                 )
-                views.setTextColor(R.id.widget_lead_kicker, primaryColor)
+                setTextColorRes(views, R.id.widget_lead_kicker, R.color.widget_primary, localized)
                 val metaLine = when {
                     sourceTitle.isNotBlank() && story.comment.isNotBlank() -> "$sourceTitle · ${story.comment}"
                     story.comment.isNotBlank() -> story.comment
@@ -214,15 +227,16 @@ internal object DailyCalendarWidgetRenderer {
                     R.id.widget_lead_kicker,
                     localized.getString(R.string.widget_offline_excerpt_label)
                 )
-                views.setTextColor(R.id.widget_lead_kicker, goldColor)
+                setTextColorRes(views, R.id.widget_lead_kicker, R.color.widget_gold, localized)
             }
+            val hasQuote = snapshot.fallbackQuote.isNotBlank()
             val quoteText = snapshot.fallbackQuote.trim().takeIf { it.isNotEmpty() }
                 ?.let { "「$it」" }
                 ?: localized.getString(R.string.widget_offline_empty)
             val subText = when {
-                snapshot.fallbackQuote.isNotBlank() && snapshot.fallbackQuoteSource.isNotBlank() ->
+                hasQuote && snapshot.fallbackQuoteSource.isNotBlank() ->
                     snapshot.fallbackQuoteSource
-                snapshot.fallbackQuote.isNotBlank() ->
+                hasQuote ->
                     localized.getString(R.string.widget_offline_excerpt_label)
                 snapshot.readLaterCount > 0 ->
                     localized.getString(R.string.widget_offline_read_later_hint, snapshot.readLaterCount)
@@ -232,8 +246,11 @@ internal object DailyCalendarWidgetRenderer {
             views.setTextViewText(R.id.widget_offline_sub, subText)
             views.setOnClickPendingIntent(
                 R.id.widget_lead_offline,
-                if (snapshot.readLaterCount > 0) readLaterPendingIntent(context, appWidgetId)
-                else openTodayPendingIntent(context, appWidgetId)
+                when {
+                    hasQuote -> openExcerptsPendingIntent(context, appWidgetId)
+                    snapshot.readLaterCount > 0 -> readLaterPendingIntent(context, appWidgetId)
+                    else -> openTodayPendingIntent(context, appWidgetId)
+                }
             )
         }
     }
@@ -270,6 +287,33 @@ internal object DailyCalendarWidgetRenderer {
             sb.setSpan(ForegroundColorSpan(goldColor), start, sb.length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
         }
         return sb
+    }
+
+    private fun setTextColorRes(
+        views: RemoteViews,
+        viewId: Int,
+        colorResId: Int,
+        localized: Context
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            views.setColor(viewId, "setTextColor", colorResId)
+        } else {
+            views.setTextColor(viewId, ContextCompat.getColor(localized, colorResId))
+        }
+    }
+
+    private fun openExcerptsPendingIntent(context: Context, appWidgetId: Int): PendingIntent {
+        val intent = Intent(context, MainActivity::class.java).apply {
+            action = "${DailyCalendarWidgetProvider.ACTION_OPEN_TODAY}.excerpts.$appWidgetId"
+            putExtra(MainActivity.EXTRA_WIDGET_OPEN_EXCERPTS, true)
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        return PendingIntent.getActivity(
+            context,
+            requestCode(appWidgetId, 5),
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 
     private fun openTodayPendingIntent(context: Context, appWidgetId: Int): PendingIntent {

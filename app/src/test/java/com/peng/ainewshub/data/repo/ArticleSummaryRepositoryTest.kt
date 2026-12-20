@@ -356,4 +356,29 @@ class ArticleSummaryRepositoryTest {
         assertTrue(releaseZh.startsWith(ArticleSummaryRepository.SYSTEM_PROMPT_ZH))
         assertTrue(releaseZh.contains("版本发布"))
     }
+
+    @Test
+    fun `matchSummaryEntity 过滤仅命中 JSON 语法字符的假阳性`() {
+        val entity = ArticleSummaryEntity(
+            cleanUrl = "https://example.com/s1",
+            lang = "zh",
+            url = "https://example.com/s1",
+            title = "标题",
+            host = "example.com",
+            source = "HN",
+            tldr = "结论",
+            keyPointsJson = """["要点一","要点二"]""",
+            contextNotesJson = """["洞察"]""",
+            fallbackText = "",
+            reasoningContent = "只在思考过程里出现的关键词secret",
+            model = "deepseek-flash",
+            thinkingEnabled = false,
+            reasoningEffort = null,
+            truncated = false,
+            generatedAt = 1000L
+        )
+        assertNull(matchSummaryEntity(entity, "\",\""))
+        assertNull(matchSummaryEntity(entity, "secret"))
+        assertNotNull(matchSummaryEntity(entity, "要点二"))
+    }
 }

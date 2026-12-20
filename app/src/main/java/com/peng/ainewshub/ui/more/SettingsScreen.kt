@@ -38,10 +38,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
+import androidx.compose.ui.input.nestedscroll.NestedScrollSource
+import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
 import com.peng.ainewshub.R
 import com.peng.ainewshub.data.backup.BackupRepository
@@ -130,7 +135,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     // 缓存占用:首次进入设置页才递归统计 cacheDir(全目录 walk 是重活,不随冷启动白做);
     // 每次进入重算保证清理后/隔天进入看到的都是真实占用
-    var cacheSizeBytes by remember { mutableStateOf(0L) }
+    var cacheSizeBytes by remember { mutableStateOf<Long?>(null) }
     var isClearingCache by remember { mutableStateOf(false) }
     val clearedDoneMsg = stringResource(R.string.settings_clear_done)
     LaunchedEffect(Unit) { cacheSizeBytes = CacheManager.sizeBytes(context) }
@@ -311,7 +316,11 @@ fun SettingsScreen(
                         .padding(horizontal = 16.dp, vertical = 4.dp),
                     containerColor = cardColor
                 ) {
-                    CacheSection(cacheSizeBytes = cacheSizeBytes, onClearCache = onClearCache)
+                    CacheSection(
+                        cacheSizeBytes = cacheSizeBytes,
+                        isClearing = isClearingCache,
+                        onClearCache = onClearCache
+                    )
                     HairlineDivider(startIndent = 14.dp, endIndent = 14.dp)
                     DiagnosticsSection()
                 }
@@ -340,13 +349,22 @@ private fun GroupLabel(text: String) {
  * 确认钮沿用「清空统计」的 error 红色范式。
  */
 @Composable
-private fun CacheSection(cacheSizeBytes: Long, onClearCache: (Boolean, Boolean) -> Unit) {
+private fun CacheSection(
+    cacheSizeBytes: Long?,
+    isClearing: Boolean,
+    onClearCache: (Boolean, Boolean) -> Unit
+) {
     var confirmClear by rememberSaveable { mutableStateOf(false) }
+    val sizeLabel = cacheSizeBytes?.let { CacheManager.formatSize(it) }
+        ?: stringResource(R.string.common_loading)
     SettingsRow(
         title = stringResource(R.string.settings_clear_data_title),
-        subtitle = stringResource(R.string.settings_clear_data_subtitle, CacheManager.formatSize(cacheSizeBytes)),
+        subtitle = stringResource(R.string.settings_clear_data_subtitle, sizeLabel),
         showChevron = false,
-        onClick = { confirmClear = true }
+        trailing = if (isClearing) {
+            { CircularProgressIndicator(modifier = Modifier.width(18.dp).height(18.dp), strokeWidth = 2.dp) }
+        } else null,
+        onClick = { if (!isClearing) confirmClear = true }
     )
     if (confirmClear) {
         // 翻译缓存 / 浏览历史有用户价值,默认保留(保护性默认),用户显式勾选才一并清;
@@ -476,6 +494,19 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
                         .padding(vertical = 32.dp)
                 )
             } else {
+                val logScrollState = rememberScrollState()
+                val blockSheetDrag = remember(logScrollState) {
+                    object : NestedScrollConnection {
+                        override fun onPostScroll(
+                            consumed: Offset,
+                            available: Offset,
+                            source: NestedScrollSource
+                        ): Offset = if (logScrollState.maxValue > 0) Offset(0f, available.y) else Offset.Zero
+
+                        override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity =
+                            if (logScrollState.maxValue > 0) Velocity(0f, available.y) else Velocity.Zero
+                    }
+                }
                 SelectionContainer {
                     Text(
                         text = text,
@@ -483,7 +514,8 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
                         fontFamily = FontFamily.Monospace,
                         modifier = Modifier
                             .heightIn(max = 400.dp)
-                            .verticalScroll(rememberScrollState())
+                            .nestedScroll(blockSheetDrag)
+                            .verticalScroll(logScrollState)
                     )
                 }
             }
@@ -519,6 +551,7 @@ private fun DiagnosticsSheet(onDismiss: () -> Unit) {
                         scope.launch {
                             DiagnosticsLog.clear()
                             report = DiagnosticsLog.buildReport(context)
+                            com.peng.ainewshub.ui.UiToasts.show(context.getString(R.string.aiservice_cleared))
                         }
                     },
                     style = AppActionButtonStyle.Destructive

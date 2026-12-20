@@ -37,6 +37,9 @@ class MainActivity : ComponentActivity() {
         /** Intent extra:桌面小组件点击日期区 / 「展开全部」回到「今天」根页。 */
         const val EXTRA_WIDGET_OPEN_TODAY = "com.peng.ainewshub.extra.WIDGET_OPEN_TODAY"
 
+        /** Intent extra:桌面小组件离线态点击划词摘录卡片，直达摘录页。 */
+        const val EXTRA_WIDGET_OPEN_EXCERPTS = "com.peng.ainewshub.extra.WIDGET_OPEN_EXCERPTS"
+
         /** Intent extra:桌面小组件点击热点行，在内置 WebView 中打开文章。 */
         const val EXTRA_WIDGET_OPEN_URL = "com.peng.ainewshub.extra.WIDGET_OPEN_URL"
         const val EXTRA_WIDGET_OPEN_TITLE = "com.peng.ainewshub.extra.WIDGET_OPEN_TITLE"
@@ -147,6 +150,10 @@ class MainActivity : ComponentActivity() {
                 title = title.ifEmpty { url },
                 source = source
             )
+            return
+        }
+        if (intent.getBooleanExtra(EXTRA_WIDGET_OPEN_EXCERPTS, false)) {
+            pendingShortcutPage = Page.Excerpts
             return
         }
         if (intent.getBooleanExtra(EXTRA_WIDGET_OPEN_TODAY, false)) {

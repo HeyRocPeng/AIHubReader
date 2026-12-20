@@ -140,4 +140,37 @@ class DailyCalendarWidgetTest {
             }
         }
     }
+
+    @Test
+    fun `4x4 英文模式下隐藏重复星期行且省略重复年份`() {
+        val baseContext = RuntimeEnvironment.getApplication()
+        val enConfig = android.content.res.Configuration(baseContext.resources.configuration).apply {
+            setLocale(java.util.Locale.ENGLISH)
+        }
+        val enContext = baseContext.createConfigurationContext(enConfig)
+        val date = CalendarDateInfo(
+            dateKey = "2026-12-19",
+            year = 2026,
+            monthIndex = 11,
+            dayOfMonth = 19,
+            weekdayIndex = 5,
+            dayOfYear = 353,
+            daysInYear = 365,
+            yearProgressPercent = 97,
+            isWeekend = true,
+            lunarLabel = ""
+        )
+        val snapshot = DailyCalendarSnapshot(
+            dateInfo = date,
+            leadStory = null,
+            readLaterCount = 3,
+            fallbackQuote = "Keep reading quietly.",
+            fallbackQuoteSource = "Notes"
+        )
+        val host = FrameLayout(enContext)
+        val rv = DailyCalendarWidgetRenderer.build(enContext, 9, WidgetLayoutMode.FULL_4X4, snapshot)
+        val view = rv.apply(enContext, host)
+        assertEquals(View.GONE, view.findViewById<View>(R.id.widget_weekday_en).visibility)
+        assertEquals("97%", view.findViewById<TextView>(R.id.widget_lunar_pct).text.toString())
+    }
 }

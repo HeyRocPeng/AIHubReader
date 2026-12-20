@@ -115,6 +115,7 @@ data class BackupDocument(
 /** 导入合并统计结果。 */
 data class BackupImportSummary(
     val readLaterAdded: Int = 0,
+    val readLaterUpdated: Int = 0,
     val readLaterSkipped: Int = 0,
     val favoritesAdded: Int = 0,
     val favoritesMerged: Int = 0,
@@ -128,10 +129,10 @@ data class BackupImportSummary(
     val aiSummariesSkipped: Int = 0
 ) {
     val totalAdded: Int
-        get() = readLaterAdded + favoritesAdded + excerptsAdded + aiSummariesAdded
+        get() = readLaterAdded + favoritesAdded + groupsAdded + excerptsAdded + aiSummariesAdded
 
     val totalUpdated: Int
-        get() = favoritesMerged + excerptsMerged + aiSummariesUpdated
+        get() = readLaterUpdated + favoritesMerged + excerptsMerged + aiSummariesUpdated
 
     val totalSkipped: Int
         get() = readLaterSkipped + favoritesSkipped + excerptsSkipped + aiSummariesSkipped

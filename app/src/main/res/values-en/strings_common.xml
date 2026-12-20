@@ -16,6 +16,7 @@
     <string name="common_empty_today">Nothing here today</string>
     <string name="common_share">Share</string>
     <string name="common_search">Search</string>
+    <string name="common_clear">Clear</string>
     <string name="common_copy">Copy</string>
     <string name="common_copied">Copied</string>
     <string name="common_go_settings">Open Settings</string>

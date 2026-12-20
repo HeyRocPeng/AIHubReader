@@ -207,6 +207,7 @@ class BackupRepository(
         var favoritesMerged = 0
         var favoritesSkipped = 0
         var readLaterAdded = 0
+        var readLaterUpdated = 0
         var readLaterSkipped = 0
         var excerptsAdded = 0
         var excerptsMerged = 0
@@ -351,8 +352,10 @@ class BackupRepository(
                     ) {
                         readLaterDao.updateTitle(local.url, cleanTitle)
                         byCleanUrl[clean] = local.copy(title = cleanTitle)
+                        readLaterUpdated++
+                    } else {
+                        readLaterSkipped++
                     }
-                    readLaterSkipped++
                 } else {
                     val entity = ReadLaterEntity(
                         url = clean,
@@ -482,6 +485,7 @@ class BackupRepository(
 
         BackupImportSummary(
             readLaterAdded = readLaterAdded,
+            readLaterUpdated = readLaterUpdated,
             readLaterSkipped = readLaterSkipped,
             favoritesAdded = favoritesAdded,
             favoritesMerged = favoritesMerged,

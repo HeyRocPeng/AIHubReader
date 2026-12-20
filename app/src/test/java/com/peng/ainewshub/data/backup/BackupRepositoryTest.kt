@@ -276,6 +276,11 @@ class BackupRepositoryTest {
         assertEquals(1, result.readLaterSkipped)
         assertEquals(1, db.readLaterDao().getAll().size)
 
+        // totalAdded 计入 groupsAdded（若有）
+        val groupsOnlySummary = BackupImportSummary(groupsAdded = 2, readLaterUpdated = 1)
+        assertEquals(2, groupsOnlySummary.totalAdded)
+        assertEquals(1, groupsOnlySummary.totalUpdated)
+
         // 4. AI 总结新旧裁决
         assertEquals(0, result.aiSummariesAdded)
         assertEquals(1, result.aiSummariesUpdated)

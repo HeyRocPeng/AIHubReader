@@ -24,6 +24,7 @@ import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.theme.AppText
@@ -100,6 +101,7 @@ fun ChangelogScreen(
 private fun VersionBlock(version: ChangelogVersion, isCurrent: Boolean) {
     val cs = MaterialTheme.colorScheme
     AppCard(
+        containerColor = functionalCardColor(),
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 6.dp)

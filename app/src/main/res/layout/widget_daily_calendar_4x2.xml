@@ -158,7 +158,7 @@
                     android:fontFamily="serif"
                     android:lineSpacingMultiplier="1.22"
                     android:maxLines="2"
-                    android:text="OpenAI 报告 confession 监控器或存在自袒护迹象"
+                    android:text="@string/widget_offline_empty"
                     android:textColor="@color/widget_ink"
                     android:textSize="13.5sp"
                     android:textStyle="bold" />
@@ -171,7 +171,7 @@
                     android:ellipsize="end"
                     android:fontFamily="sans-serif"
                     android:maxLines="1"
-                    android:text="AI Labs · 安全评测引发模型自检讨论"
+                    android:text="@string/widget_lead_kicker"
                     android:textColor="@color/widget_ink_muted"
                     android:textSize="10sp" />
             </LinearLayout>
@@ -232,6 +232,8 @@
                 android:ellipsize="end"
                 android:fontFamily="sans-serif"
                 android:maxLines="1"
+                android:paddingTop="4dp"
+                android:paddingBottom="4dp"
                 android:text="@string/widget_read_later_empty"
                 android:textColor="@color/widget_ink_variant"
                 android:textSize="10sp"

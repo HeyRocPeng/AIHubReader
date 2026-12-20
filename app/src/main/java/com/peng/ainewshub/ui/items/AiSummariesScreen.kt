@@ -72,9 +72,8 @@ import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppDialog
-import com.peng.ainewshub.ui.components.AppTopBar
-import com.peng.ainewshub.ui.components.AppTopBarDefaults
-import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.DampedSwipeActionBox
+import com.peng.ainewshub.ui.components.ExpandableSearchTopBar
 import com.peng.ainewshub.ui.components.setInternalClipboardText
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.functionalCardColor
@@ -109,20 +108,11 @@ fun AiSummariesScreen(
     val summaries by vm.summaries.collectAsStateWithLifecycle()
     val count by vm.count.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
+    val filterQuery by vm.searchQuery.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
-    var filterQuery by rememberSaveable { mutableStateOf("") }
+    var searchExpanded by rememberSaveable { mutableStateOf(false) }
     var activeEntity by remember { mutableStateOf<ArticleSummaryEntity?>(null) }
-    val filtered = remember(summaries, filterQuery) {
-        val q = filterQuery.trim().lowercase()
-        if (q.isEmpty()) summaries
-        else summaries.filter { e ->
-            e.title.lowercase().contains(q) ||
-                e.tldr.lowercase().contains(q) ||
-                e.host.lowercase().contains(q) ||
-                (e.source?.lowercase()?.contains(q) == true)
-        }
-    }
     val context = LocalContext.current
 
     if (showClearDialog) {
@@ -132,6 +122,7 @@ fun AiSummariesScreen(
             confirmText = stringResource(R.string.items_clear),
             onConfirm = {
                 vm.clearAll()
+                searchExpanded = false
                 showClearDialog = false
             },
             dismissText = stringResource(R.string.common_cancel),
@@ -174,12 +165,17 @@ fun AiSummariesScreen(
     Scaffold(
         containerColor = functionalPageColor(),
         topBar = {
-            AppTopBar(
+            ExpandableSearchTopBar(
                 title = stringResource(R.string.ai_summaries_title),
-                titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                navigationIcon = { TopBarBackButton(onClick = onBack) },
-                actions = {
-                    if (summaries.isNotEmpty()) {
+                searchHint = stringResource(R.string.ai_summaries_filter_hint),
+                query = filterQuery,
+                searchExpanded = searchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onQueryChange = vm::setSearchQuery,
+                onBack = onBack,
+                showSearchAction = count > 0,
+                extraActions = {
+                    if (count > 0) {
                         TopBarIconButton(
                             onClick = { showClearDialog = true },
                             icon = Icons.Outlined.DeleteOutline,
@@ -196,109 +192,32 @@ fun AiSummariesScreen(
                 .padding(padding)
                 .imePadding()
         ) {
-            if (summaries.isEmpty()) {
+            if (count == 0) {
                 EmptyState(
                     title = stringResource(R.string.ai_summaries_empty_title),
                     subtitle = stringResource(R.string.ai_summaries_empty_subtitle)
                 )
-            } else {
-                SummariesFilterBar(
-                    query = filterQuery,
-                    onQueryChange = { filterQuery = it }
+            } else if (summaries.isEmpty()) {
+                EmptyState(
+                    title = stringResource(R.string.search_no_result_title),
+                    subtitle = stringResource(R.string.items_try_other_keyword)
                 )
-                if (filtered.isEmpty()) {
-                    EmptyState(
-                        title = stringResource(R.string.search_no_result_title),
-                        subtitle = stringResource(R.string.items_try_other_keyword)
-                    )
-                } else {
-                    AiSummariesList(
-                        items = filtered,
-                        hasMore = hasMore && filterQuery.isBlank(),
-                        listState = listState,
-                        onClick = { activeEntity = it },
-                        onSwipeDelete = { e ->
-                            vm.delete(e.cleanUrl, e.lang)
-                            UiToasts.show(
-                                context.getString(R.string.history_deleted),
-                                context.getString(R.string.history_undo)
-                            ) {
-                                vm.restore(e)
-                            }
-                        },
-                        onLoadMore = vm::loadMore
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SummariesFilterBar(
-    query: String,
-    onQueryChange: (String) -> Unit
-) {
-    val cs = MaterialTheme.colorScheme
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 6.dp)
-            .height(40.dp)
-            .clip(CircleShape)
-            .background(functionalCardColor())
-            .border(0.8.dp, cs.outlineVariant, CircleShape)
-            .padding(start = 14.dp, end = if (query.isNotEmpty()) 2.dp else 14.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = Icons.Outlined.Search,
-            contentDescription = null,
-            tint = cs.onSurfaceVariant,
-            modifier = Modifier.size(16.dp)
-        )
-        Spacer(Modifier.width(8.dp))
-        BasicTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            textStyle = TextStyle(
-                color = cs.onSurface,
-                fontSize = AppText.bodySmall.fontSize,
-                lineHeight = AppText.bodySmall.lineHeight
-            ),
-            cursorBrush = SolidColor(cs.primary),
-            decorationBox = { inner ->
-                Box(contentAlignment = Alignment.CenterStart) {
-                    if (query.isEmpty()) {
-                        Text(
-                            text = stringResource(R.string.ai_summaries_filter_hint),
-                            style = AppText.bodySmall,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
-                    inner()
-                }
-            },
-            modifier = Modifier.weight(1f)
-        )
-        if (query.isNotEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxHeight()
-                    .aspectRatio(1f)
-                    .clip(CircleShape)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = androidx.compose.material3.ripple(),
-                        onClick = { onQueryChange("") }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "×",
-                    style = AppText.body,
-                    color = cs.onSurfaceVariant
+            } else {
+                AiSummariesList(
+                    items = summaries,
+                    hasMore = hasMore,
+                    listState = listState,
+                    onClick = { activeEntity = it },
+                    onSwipeDelete = { e ->
+                        vm.delete(e.cleanUrl, e.lang)
+                        UiToasts.show(
+                            context.getString(R.string.history_deleted),
+                            context.getString(R.string.history_undo)
+                        ) {
+                            vm.restore(e)
+                        }
+                    },
+                    onLoadMore = vm::loadMore
                 )
             }
         }
@@ -361,40 +280,18 @@ private fun AiSummaryRow(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val haptics = rememberHaptics()
-    val dismissState = rememberSwipeToDismissBoxState(
-        confirmValueChange = {
-            if (it == SwipeToDismissBoxValue.EndToStart) {
-                haptics.confirm()
-                onSwipeDelete()
-                true
-            } else false
+    DampedSwipeActionBox(
+        actionLabel = stringResource(R.string.history_delete),
+        activeContainerColor = cs.errorContainer,
+        activeContentColor = cs.onErrorContainer,
+        onTrigger = {
+            haptics.confirm()
+            onSwipeDelete()
         },
-        positionalThreshold = { distance -> distance * 0.5f }
-    )
-
-    SwipeToDismissBox(
-        state = dismissState,
         modifier = modifier
             .padding(horizontal = 16.dp, vertical = 4.dp)
             .clip(MaterialTheme.shapes.medium)
-            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium),
-        backgroundContent = {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(cs.errorContainer)
-                    .padding(horizontal = 18.dp),
-                contentAlignment = Alignment.CenterEnd
-            ) {
-                Text(
-                    text = stringResource(R.string.history_delete),
-                    style = AppText.caption,
-                    fontWeight = FontWeight.SemiBold,
-                    color = cs.onErrorContainer
-                )
-            }
-        },
-        enableDismissFromStartToEnd = false
+            .border(BorderStroke(1.dp, cs.outlineVariant), MaterialTheme.shapes.medium)
     ) {
         Row(
             modifier = Modifier

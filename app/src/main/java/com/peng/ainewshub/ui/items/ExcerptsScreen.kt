@@ -76,14 +76,13 @@ import com.peng.ainewshub.ui.ExcerptsViewModel
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppDialog
-import com.peng.ainewshub.ui.components.AppTopBar
-import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.DampedSwipeActionBox
-import com.peng.ainewshub.ui.components.TopBarBackButton
+import com.peng.ainewshub.ui.components.ExpandableSearchTopBar
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import com.peng.ainewshub.ui.components.copyToClipboard
 import com.peng.ainewshub.ui.components.functionalCardColor
 import com.peng.ainewshub.ui.components.functionalPageColor
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.theme.AppText
 import com.peng.ainewshub.ui.webview.ExcerptDetailSheet
@@ -116,33 +115,16 @@ fun ExcerptsScreen(
     val excerpts by vm.excerpts.collectAsStateWithLifecycle()
     val count by vm.count.collectAsStateWithLifecycle()
     val hasMore by vm.hasMore.collectAsStateWithLifecycle()
+    val filterQuery by vm.searchQuery.collectAsStateWithLifecycle()
 
     var showClearDialog by rememberSaveable { mutableStateOf(false) }
     var searchExpanded by rememberSaveable { mutableStateOf(false) }
-    var filterQuery by rememberSaveable { mutableStateOf("") }
     var activeExcerptId by remember { mutableStateOf<Long?>(null) }
     var shareTarget by remember { mutableStateOf<ArticleExcerptEntity?>(null) }
 
-    val showSearchBar = searchExpanded || filterQuery.isNotEmpty()
-    val closeSearch = {
-        searchExpanded = false
-        if (filterQuery.isNotEmpty()) filterQuery = ""
-    }
-    BackHandler(enabled = showSearchBar, onBack = closeSearch)
-
-    val filtered = remember(excerpts, filterQuery) {
-        val q = filterQuery.trim().lowercase()
-        if (q.isEmpty()) excerpts
-        else excerpts.filter { e ->
-            e.quote.lowercase().contains(q) ||
-                e.note.lowercase().contains(q) ||
-                e.title.lowercase().contains(q) ||
-                e.host.lowercase().contains(q) ||
-                (e.source?.lowercase()?.contains(q) == true)
-        }
-    }
     val context = LocalContext.current
     val cs = MaterialTheme.colorScheme
+    val haptics = rememberHaptics()
 
     if (showClearDialog) {
         AppDialog(
@@ -152,7 +134,6 @@ fun ExcerptsScreen(
             onConfirm = {
                 vm.clearAll()
                 searchExpanded = false
-                filterQuery = ""
                 showClearDialog = false
             },
             dismissText = stringResource(R.string.common_cancel),
@@ -232,125 +213,28 @@ fun ExcerptsScreen(
     Scaffold(
         containerColor = functionalPageColor(),
         topBar = {
-            Box {
-                // 统一 0..1 物理进度驱动整组顶栏微动效：与收藏页一致，底层 TopAppBar 槽位零重排抖动
-                val searchProgress by animateFloatAsState(
-                    targetValue = if (showSearchBar) 1f else 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Motion.SPRING_STIFFNESS
-                    ),
-                    label = "excerptsTopBarSearchProgress"
-                )
-                val titleAlpha = (1f - searchProgress * 1.6f).coerceIn(0f, 1f)
-                val actionsAlpha = (1f - searchProgress * 2.2f).coerceIn(0f, 1f)
-                val navBackAlpha = (1f - searchProgress).coerceIn(0f, 1f)
-
-                AppTopBar(
-                    title = stringResource(R.string.excerpts_page_title),
-                    titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                    navigationIcon = {
-                        TopBarBackButton(
-                            onClick = onBack,
-                            modifier = Modifier.graphicsLayer {
-                                alpha = navBackAlpha
-                                rotationZ = -45f * searchProgress
-                            }
-                        )
-                    },
-                    titleContent = {
-                        Column(
-                            modifier = Modifier.graphicsLayer {
-                                alpha = titleAlpha
-                                translationX = -16.dp.toPx() * searchProgress
-                            }
-                        ) {
-                            Text(
-                                text = stringResource(R.string.excerpts_page_title),
-                                style = AppText.titleSection,
-                                fontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (count > 0) {
-                                Text(
-                                    text = pluralStringResource(R.plurals.excerpts_count_subtitle, count, count),
-                                    style = AppText.caption,
-                                    color = cs.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                    },
-                    actions = {
-                        if (count > 0) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = actionsAlpha
-                                    val s = 1f - 0.12f * searchProgress
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                            ) {
-                                TopBarIconButton(
-                                    onClick = { searchExpanded = true },
-                                    icon = Icons.Outlined.Search,
-                                    contentDescription = stringResource(R.string.common_search)
-                                )
-                                TopBarIconButton(
-                                    onClick = { showClearDialog = true },
-                                    icon = Icons.Outlined.DeleteOutline,
-                                    contentDescription = stringResource(R.string.items_clear)
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // 顶栏搜索叠加层：胶囊从右侧 34dp 圆钮平滑向左展开铺满，左上角 ← 原地旋变为 ✕
-                if (showSearchBar || searchProgress > 0.01f) {
-                    Row(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-                            .height(64.dp)
-                            .then(
-                                if (showSearchBar) {
-                                    Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {}
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(start = 4.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            ExpandableSearchTopBar(
+                title = stringResource(R.string.excerpts_page_title),
+                subtitle = if (count > 0) {
+                    pluralStringResource(R.plurals.excerpts_count_subtitle, count, count)
+                } else null,
+                searchHint = stringResource(R.string.excerpts_filter_placeholder),
+                query = filterQuery,
+                searchExpanded = searchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onQueryChange = vm::setSearchQuery,
+                onBack = onBack,
+                showSearchAction = count > 0,
+                extraActions = {
+                    if (count > 0) {
                         TopBarIconButton(
-                            onClick = closeSearch,
-                            icon = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.common_cancel),
-                            modifier = Modifier.graphicsLayer {
-                                alpha = searchProgress
-                                rotationZ = 45f * (1f - searchProgress)
-                            }
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        ExcerptsTopBarSearchField(
-                            query = filterQuery,
-                            autoFocus = searchExpanded && filterQuery.isEmpty(),
-                            expandProgress = searchProgress,
-                            onQueryChange = { filterQuery = it },
-                            modifier = Modifier.weight(1f)
+                            onClick = { showClearDialog = true },
+                            icon = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(R.string.items_clear)
                         )
                     }
                 }
-            }
+            )
         }
     ) { padding ->
         Column(
@@ -364,23 +248,23 @@ fun ExcerptsScreen(
                     title = stringResource(R.string.excerpts_empty_title),
                     subtitle = stringResource(R.string.excerpts_empty_hint)
                 )
-            } else if (filtered.isEmpty()) {
+            } else if (excerpts.isEmpty()) {
                 EmptyState(
                     title = stringResource(R.string.excerpts_filter_empty)
                 )
             } else {
-                val dateFormat = remember { SimpleDateFormat("MM-dd HH:mm", Locale.getDefault()) }
                 LazyColumn(
                     state = listState,
                     modifier = Modifier.fillMaxSize(),
                     contentPadding = PaddingValues(top = 6.dp, bottom = 28.dp)
                 ) {
-                    items(filtered, key = { it.id }) { item ->
+                    items(excerpts, key = { it.id }) { item ->
                         ExcerptSwipeRow(
                             item = item,
-                            formattedTime = dateFormat.format(Date(item.createdAt)),
+                            formattedTime = formatRelativeAgo(context, item.createdAt),
                             onClick = { activeExcerptId = item.id },
                             onRequestDelete = {
+                                haptics.confirm()
                                 vm.delete(item.id)
                                 UiToasts.show(
                                     context.getString(R.string.excerpt_toast_deleted),
@@ -397,122 +281,26 @@ fun ExcerptsScreen(
                         )
                     }
 
-                    if (hasMore) {
-                        item(key = "loading_more") {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(vertical = 14.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
+                    item(key = "footer") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (hasMore) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(20.dp),
                                     strokeWidth = 2.dp
                                 )
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun ExcerptsTopBarSearchField(
-    query: String,
-    autoFocus: Boolean,
-    expandProgress: Float,
-    onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val cs = MaterialTheme.colorScheme
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(autoFocus) {
-        if (autoFocus) {
-            // 等展开动画过半再唤起键盘，避免 IME 弹出与胶囊展开抢帧
-            delay(Motion.SHORT.toLong())
-            focusRequester.requestFocus()
-        }
-    }
-    val pillAlpha = (expandProgress * 4f).coerceIn(0f, 1f)
-    val contentAlpha = ((expandProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-
-    BoxWithConstraints(
-        modifier = modifier.height(34.dp),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        val fullWidth = maxWidth
-        val currentWidth = lerp(34.dp, fullWidth, expandProgress).coerceAtMost(fullWidth)
-        Box(
-            modifier = Modifier
-                .width(currentWidth)
-                .height(34.dp)
-                .graphicsLayer { alpha = pillAlpha }
-                .clip(CircleShape)
-                .background(cs.surfaceContainerLow)
-                .border(0.8.dp, cs.outlineVariant, CircleShape),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Row(
-                modifier = Modifier
-                    .requiredWidth(fullWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer { alpha = contentAlpha }
-                    .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = cs.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = cs.onSurface,
-                        fontSize = AppText.bodySmall.fontSize,
-                        lineHeight = AppText.bodySmall.lineHeight
-                    ),
-                    cursorBrush = SolidColor(cs.primary),
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
+                            } else {
                                 Text(
-                                    text = stringResource(R.string.excerpts_filter_placeholder),
-                                    style = AppText.bodySmall,
+                                    text = stringResource(R.string.items_no_more),
+                                    style = AppText.caption,
                                     color = cs.onSurfaceVariant
                                 )
                             }
-                            inner()
                         }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester)
-                )
-                if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(1f)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = androidx.compose.material3.ripple(),
-                                onClick = { onQueryChange("") }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "×",
-                            style = AppText.body,
-                            color = cs.onSurfaceVariant
-                        )
                     }
                 }
             }

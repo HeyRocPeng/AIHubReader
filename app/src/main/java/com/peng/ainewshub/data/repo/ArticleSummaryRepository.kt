@@ -12,6 +12,7 @@ import com.peng.ainewshub.ui.webview.cleanShareUrl
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -108,6 +109,18 @@ class ArticleSummaryRepository(
 
     /** 分页总结列表（按生成时间倒序）。 */
     fun observePage(limit: Int): Flow<List<ArticleSummaryEntity>> = dao.observePage(limit)
+
+    /** 全库搜索总结（SQL 粗筛 + 解包 JSON 二次纯文本校验，过滤 JSON 语法假阳性）。 */
+    fun search(query: String, limit: Int): Flow<List<ArticleSummaryEntity>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return dao.observePage(limit)
+        val queryLower = trimmed.lowercase()
+        val pattern = escapeLikePattern(trimmed)
+        return dao.search(pattern, limit + 30).map { rows ->
+            rows.filter { matchSummaryEntity(it, queryLower) != null }
+                .take(limit)
+        }
+    }
 
     /** 全部总结记录流（按生成时间倒序，供稍后读等列表联动展示）。 */
     fun observeAll(): Flow<List<ArticleSummaryEntity>> = dao.observeAll()

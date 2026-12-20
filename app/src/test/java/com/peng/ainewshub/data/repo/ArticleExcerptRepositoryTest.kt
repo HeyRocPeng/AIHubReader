@@ -149,4 +149,30 @@ class ArticleExcerptRepositoryTest {
             helper.close()
         }
     }
+
+    @Test
+    fun `search 跨页检索全部摘录并转义 LIKE 通配符`() = runBlocking {
+        repo.save(
+            url = "https://example.com/a",
+            title = "Alpha",
+            source = "HN",
+            quote = "DeepSeek 100% speed boost",
+            note = "interesting"
+        )
+        repo.save(
+            url = "https://example.com/b",
+            title = "Beta",
+            source = "HN",
+            quote = "Compose layout tips",
+            note = "bookmark"
+        )
+
+        val percentHits = repo.search("100%", limit = 10).first()
+        assertEquals(1, percentHits.size)
+        assertEquals("Alpha", percentHits.first().title)
+
+        val noteHits = repo.search("bookmark", limit = 10).first()
+        assertEquals(1, noteHits.size)
+        assertEquals("Beta", noteHits.first().title)
+    }
 }

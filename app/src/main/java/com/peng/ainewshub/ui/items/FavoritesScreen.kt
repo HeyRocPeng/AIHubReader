@@ -33,6 +33,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.requiredWidth
@@ -90,11 +91,15 @@ import androidx.compose.ui.unit.lerp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.db.ArticleSummaryEntity
 import com.peng.ainewshub.data.db.FavoriteGroupWithCount
 import com.peng.ainewshub.data.db.FavoriteTagCount
 import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
+import com.peng.ainewshub.data.repo.ArticleSummaryRepository
 import com.peng.ainewshub.data.repo.FavoriteGroupFilter
 import com.peng.ainewshub.data.repo.FavoritesRepository
+import com.peng.ainewshub.data.repo.formatSummaryForCopy
+import com.peng.ainewshub.data.repo.toArticleSummary
 import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.FavoriteItemUi
 import com.peng.ainewshub.ui.FavoritesViewModel
@@ -103,6 +108,10 @@ import com.peng.ainewshub.ui.anim.Motion
 import com.peng.ainewshub.ui.components.AppDialog
 import com.peng.ainewshub.ui.components.AppDropdownMenu
 import com.peng.ainewshub.ui.components.AppDropdownMenuItem
+import com.peng.ainewshub.ui.components.ExpandableSearchTopBar
+import com.peng.ainewshub.ui.components.copyToClipboard
+import com.peng.ainewshub.ui.webview.AiSummarySheet
+import com.peng.ainewshub.ui.webview.AiSummaryUiState
 import com.peng.ainewshub.ui.components.AppTopBar
 import com.peng.ainewshub.ui.components.AppTopBarDefaults
 import com.peng.ainewshub.ui.components.DampedSwipeActionBox
@@ -136,13 +145,14 @@ private const val MAX_VISIBLE_ROW_TAGS = 3
 fun FavoritesScreen(
     repo: FavoritesRepository,
     snapshotRepo: ArticleSnapshotRepository? = null,
+    summaryRepo: ArticleSummaryRepository? = null,
     onBack: () -> Unit,
     onOpenUrl: (String, String, String?) -> Unit,
     // 滚动状态由 MainActivity 按 Page 持有：进 WebView 返回后保持位置
     listState: LazyListState,
     vm: FavoritesViewModel = viewModel(
         key = "favorites",
-        factory = FavoritesViewModel.Factory(repo, snapshotRepo)
+        factory = FavoritesViewModel.Factory(repo, snapshotRepo, summaryRepo)
     )
 ) {
     val listSnapshot by vm.listSnapshot.collectAsStateWithLifecycle()
@@ -163,12 +173,8 @@ fun FavoritesScreen(
     var deletingGroup by remember { mutableStateOf<FavoriteGroupWithCount?>(null) }
     var deletingItem by remember { mutableStateOf<FavoriteItemUi?>(null) }
     var organizingItem by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val showSearchBar = searchExpanded || searchQuery.isNotEmpty()
-    val closeSearch = {
-        searchExpanded = false
-        if (searchQuery.isNotEmpty()) vm.setSearchQuery("")
-    }
-    BackHandler(enabled = showSearchBar, onBack = closeSearch)
+    var activeSummary by remember { mutableStateOf<ArticleSummaryEntity?>(null) }
+    val externalSourceLabel = stringResource(R.string.read_later_source_external)
 
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -296,116 +302,49 @@ fun FavoritesScreen(
     Scaffold(
         containerColor = functionalPageColor(),
         topBar = {
-            Box {
-                // 统一 0..1 物理进度驱动整组顶栏微动效：底层 TopAppBar 槽位尺寸零变化，绝不重排抖动
-                val searchProgress by animateFloatAsState(
-                    targetValue = if (showSearchBar) 1f else 0f,
-                    animationSpec = spring(
-                        dampingRatio = Spring.DampingRatioNoBouncy,
-                        stiffness = Motion.SPRING_STIFFNESS
-                    ),
-                    label = "favoritesTopBarSearchProgress"
-                )
-                val titleAlpha = (1f - searchProgress * 1.6f).coerceIn(0f, 1f)
-                val actionsAlpha = (1f - searchProgress * 2.2f).coerceIn(0f, 1f)
-                val navBackAlpha = (1f - searchProgress).coerceIn(0f, 1f)
-
-                AppTopBar(
-                    title = stringResource(R.string.favorites_title),
-                    titleFontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                    navigationIcon = {
-                        TopBarBackButton(
-                            onClick = onBack,
-                            modifier = Modifier.graphicsLayer {
-                                alpha = navBackAlpha
-                                rotationZ = -45f * searchProgress
-                            }
-                        )
-                    },
-                    titleContent = {
-                        Text(
-                            text = stringResource(R.string.favorites_title),
-                            style = AppText.titleSection,
-                            fontSize = AppTopBarDefaults.secondaryTitleFontSize,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.graphicsLayer {
-                                alpha = titleAlpha
-                                translationX = -16.dp.toPx() * searchProgress
-                            }
-                        )
-                    },
-                    actions = {
-                        if (totalCount > 0) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.graphicsLayer {
-                                    alpha = actionsAlpha
-                                    val s = 1f - 0.12f * searchProgress
-                                    scaleX = s
-                                    scaleY = s
-                                }
-                            ) {
-                                TopBarIconButton(
-                                    onClick = { searchExpanded = true },
-                                    icon = Icons.Outlined.Search,
-                                    contentDescription = stringResource(R.string.common_search)
-                                )
-                                TopBarIconButton(
-                                    onClick = { showClearDialog = true },
-                                    icon = Icons.Outlined.DeleteOutline,
-                                    contentDescription = stringResource(R.string.items_clear)
-                                )
-                            }
-                        }
-                    }
-                )
-
-                // 顶栏搜索叠加层：胶囊从右侧 34dp 圆钮平滑向左展开铺满，左上角 ← 原地旋变为 ✕；
-                // 内部输入框用 requiredWidth 锁死最终宽度，卷轴式展开零折行、零抖动。
-                if (showSearchBar || searchProgress > 0.01f) {
-                    Row(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .windowInsetsPadding(TopAppBarDefaults.windowInsets)
-                            .height(64.dp)
-                            .then(
-                                if (showSearchBar) {
-                                    Modifier.clickable(
-                                        interactionSource = remember { MutableInteractionSource() },
-                                        indication = null,
-                                        onClick = {}
-                                    )
-                                } else {
-                                    Modifier
-                                }
-                            )
-                            .padding(start = 4.dp, end = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+            ExpandableSearchTopBar(
+                title = stringResource(R.string.favorites_title),
+                searchHint = stringResource(R.string.favorites_filter_hint),
+                query = searchQuery,
+                searchExpanded = searchExpanded,
+                onSearchExpandedChange = { searchExpanded = it },
+                onQueryChange = vm::setSearchQuery,
+                onBack = onBack,
+                showSearchAction = totalCount > 0,
+                extraActions = {
+                    if (totalCount > 0) {
                         TopBarIconButton(
-                            onClick = closeSearch,
-                            icon = Icons.Outlined.Close,
-                            contentDescription = stringResource(R.string.common_cancel),
-                            modifier = Modifier.graphicsLayer {
-                                alpha = searchProgress
-                                rotationZ = 45f * (1f - searchProgress)
-                            }
-                        )
-                        Spacer(Modifier.width(4.dp))
-                        FavoritesTopBarSearchField(
-                            query = searchQuery,
-                            autoFocus = searchExpanded && searchQuery.isEmpty(),
-                            expandProgress = searchProgress,
-                            onQueryChange = vm::setSearchQuery,
-                            modifier = Modifier.weight(1f)
+                            onClick = { showClearDialog = true },
+                            icon = Icons.Outlined.DeleteOutline,
+                            contentDescription = stringResource(R.string.items_clear)
                         )
                     }
                 }
-            }
+            )
         }
     ) { padding ->
+        activeSummary?.let { entity ->
+            val summary = remember(entity) { entity.toArticleSummary(fromCache = true) }
+            AiSummarySheet(
+                title = entity.title,
+                host = entity.host,
+                state = AiSummaryUiState.Success(summary),
+                onDismiss = { activeSummary = null },
+                onCopy = { s ->
+                    val text = formatSummaryForCopy(
+                        title = entity.title,
+                        url = entity.url,
+                        summary = s,
+                        isEnglish = entity.lang.startsWith("en", ignoreCase = true)
+                    )
+                    copyToClipboard(context, text)
+                },
+                onOpenOriginal = {
+                    activeSummary = null
+                    onOpenUrl(entity.url, entity.title, entity.source)
+                }
+            )
+        }
         Column(modifier = Modifier.fillMaxSize().padding(padding).imePadding()) {
             if (totalCount == 0) {
                 EmptyState(
@@ -413,7 +352,7 @@ fun FavoritesScreen(
                     subtitle = stringResource(R.string.favorites_empty_subtitle),
                 )
             } else {
-                // 分组筛选条：仅在存在自定义分组时显示，0 分组时零占用
+                // 分组筛选条：有分组时展示完整条；0 分组时仅展示轻巧「+ 分组」引导胶囊，提升归类可发现性
                 if (groups.isNotEmpty()) {
                     FavoritesGroupStrip(
                         totalCount = totalCount,
@@ -426,6 +365,30 @@ fun FavoritesScreen(
                         onRenameGroup = { renamingGroup = it },
                         onDeleteGroup = { deletingGroup = it }
                     )
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 16.dp, end = 16.dp, top = 6.dp, bottom = 2.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val chipShape = MaterialTheme.shapes.small
+                        Box(
+                            modifier = Modifier
+                                .height(28.dp)
+                                .clip(chipShape)
+                                .border(0.8.dp, MaterialTheme.colorScheme.outlineVariant, chipShape)
+                                .clickable { showCreateGroupDialog = true }
+                                .padding(horizontal = 10.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "+ ${stringResource(R.string.favorites_group_add_chip)}",
+                                style = AppText.caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
                 }
 
                 // 标签筛选条：仅在当前分组视图存在标签时显示，平滑展开/收起避免列表跳动
@@ -461,6 +424,7 @@ fun FavoritesScreen(
                         filterKey = activeFilterKey,
                         items = favorites,
                         showGroupBadge = listSnapshot.group == FavoriteGroupFilter.All,
+                        externalSourceLabel = externalSourceLabel,
                         hasMore = hasMore,
                         listState = listState,
                         onClick = { item ->
@@ -470,114 +434,12 @@ fun FavoritesScreen(
                             haptics.tick()
                             organizingItem = item.entity.url to item.entity.title
                         },
+                        onOpenSummary = { item -> activeSummary = item.summary },
                         onRequestDelete = { item ->
                             deletingItem = item
                         },
                         onLoadMore = vm::loadMore
                     )
-                }
-            }
-        }
-    }
-}
-
-/** 顶栏内联搜索胶囊 —— 34dp 视觉高度与 [TopBarBackButton] 齐平，从右侧平滑展开铺满。 */
-@Composable
-private fun FavoritesTopBarSearchField(
-    query: String,
-    autoFocus: Boolean,
-    expandProgress: Float,
-    onQueryChange: (String) -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val cs = MaterialTheme.colorScheme
-    val focusRequester = remember { FocusRequester() }
-    LaunchedEffect(autoFocus) {
-        if (autoFocus) {
-            // 等展开动画过半再唤起键盘，避免 IME 弹出与胶囊展开抢帧
-            delay(Motion.SHORT.toLong())
-            focusRequester.requestFocus()
-        }
-    }
-    val pillAlpha = (expandProgress * 4f).coerceIn(0f, 1f)
-    val contentAlpha = ((expandProgress - 0.35f) / 0.65f).coerceIn(0f, 1f)
-
-    BoxWithConstraints(
-        modifier = modifier.height(34.dp),
-        contentAlignment = Alignment.CenterEnd
-    ) {
-        val fullWidth = maxWidth
-        val currentWidth = lerp(34.dp, fullWidth, expandProgress).coerceAtMost(fullWidth)
-        Box(
-            modifier = Modifier
-                .width(currentWidth)
-                .height(34.dp)
-                .graphicsLayer { alpha = pillAlpha }
-                .clip(CircleShape)
-                .background(cs.surfaceContainerLow)
-                .border(0.8.dp, cs.outlineVariant, CircleShape),
-            contentAlignment = Alignment.CenterStart
-        ) {
-            Row(
-                modifier = Modifier
-                    .requiredWidth(fullWidth)
-                    .fillMaxHeight()
-                    .graphicsLayer { alpha = contentAlpha }
-                    .padding(start = 12.dp, end = if (query.isNotEmpty()) 2.dp else 12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Outlined.Search,
-                    contentDescription = null,
-                    tint = cs.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(Modifier.width(8.dp))
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = cs.onSurface,
-                        fontSize = AppText.bodySmall.fontSize,
-                        lineHeight = AppText.bodySmall.lineHeight
-                    ),
-                    cursorBrush = SolidColor(cs.primary),
-                    decorationBox = { inner ->
-                        Box(contentAlignment = Alignment.CenterStart) {
-                            if (query.isEmpty()) {
-                                Text(
-                                    text = stringResource(R.string.favorites_filter_hint),
-                                    style = AppText.bodySmall,
-                                    color = cs.onSurfaceVariant
-                                )
-                            }
-                            inner()
-                        }
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .focusRequester(focusRequester)
-                )
-                if (query.isNotEmpty()) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxHeight()
-                            .aspectRatio(1f)
-                            .clip(CircleShape)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = androidx.compose.material3.ripple(),
-                                onClick = { onQueryChange("") }
-                            ),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "×",
-                            style = AppText.body,
-                            color = cs.onSurfaceVariant
-                        )
-                    }
                 }
             }
         }
@@ -871,10 +733,12 @@ private fun FavoritesList(
     filterKey: Any,
     items: List<FavoriteItemUi>,
     showGroupBadge: Boolean,
+    externalSourceLabel: String,
     hasMore: Boolean,
     listState: LazyListState,
     onClick: (FavoriteItemUi) -> Unit,
     onLongClick: (FavoriteItemUi) -> Unit,
+    onOpenSummary: (FavoriteItemUi) -> Unit,
     onRequestDelete: (FavoriteItemUi) -> Unit,
     onLoadMore: () -> Unit
 ) {
@@ -901,8 +765,10 @@ private fun FavoritesList(
                 FavoriteRow(
                     item = item,
                     showGroupBadge = showGroupBadge,
+                    externalSourceLabel = externalSourceLabel,
                     onClick = { onClick(item) },
                     onLongClick = { onLongClick(item) },
+                    onOpenSummary = if (item.summary != null) { { onOpenSummary(item) } } else null,
                     onRequestDelete = { onRequestDelete(item) },
                     modifier = Modifier.animateItem(
                         fadeInSpec = null,
@@ -929,8 +795,10 @@ private fun FavoritesList(
 private fun FavoriteRow(
     item: FavoriteItemUi,
     showGroupBadge: Boolean,
+    externalSourceLabel: String,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onOpenSummary: (() -> Unit)?,
     onRequestDelete: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -988,21 +856,51 @@ private fun FavoriteRow(
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(Modifier.height(4.dp))
+                val sourceLabel = resolveReadLaterSourceLabel(
+                    host = entity.host,
+                    source = entity.source,
+                    externalSourceLabel = externalSourceLabel
+                )
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (entity.host.isNotBlank()) {
-                        MetaText(entity.host, modifier = Modifier.weight(1f, fill = false))
-                        MetaDot()
-                    }
-                    if (!entity.source.isNullOrBlank()) {
-                        MetaText(entity.source)
+                    if (sourceLabel.isNotBlank()) {
+                        MetaText(sourceLabel, modifier = Modifier.weight(1f, fill = false))
                         MetaDot()
                     }
                     MetaText(formatRelativeAgo(context, entity.savedAt))
                     if (item.hasSnapshot) {
                         SnapshotSavedBadge()
+                    }
+                }
+                if (onOpenSummary != null) {
+                    Spacer(Modifier.height(4.dp))
+                    val badgeShape = MaterialTheme.shapes.extraSmall
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .heightIn(min = 32.dp)
+                            .clip(badgeShape)
+                            .clickable(onClick = onOpenSummary)
+                            .padding(vertical = 4.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(badgeShape)
+                                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                                .border(0.5.dp, cs.primary.copy(alpha = AppAlpha.badgeOutline), badgeShape)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = stringResource(R.string.webview_action_summary),
+                                style = AppText.caption,
+                                fontWeight = FontWeight.Medium,
+                                color = cs.primary,
+                                maxLines = 1
+                            )
+                        }
                     }
                 }
 
@@ -1102,7 +1000,7 @@ private fun hostAccent(
     }
 }
 
-private fun formatRelativeAgo(context: Context, savedAtMillis: Long): String {
+internal fun formatRelativeAgo(context: Context, savedAtMillis: Long): String {
     val res = context.resources
     val diff = System.currentTimeMillis() - savedAtMillis
     val minutes = diff / 60_000L

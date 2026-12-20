@@ -17,10 +17,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.size
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -78,10 +82,12 @@ internal fun BackupSection(backupRepo: BackupRepository) {
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val parsed = runCatching {
-                val stream = context.contentResolver.openInputStream(uri)
-                    ?: error("Cannot open input stream")
-                stream.use { backupRepo.parseBackupStream(it) }
+            val parsed = withContext(Dispatchers.IO) {
+                runCatching {
+                    val stream = context.contentResolver.openInputStream(uri)
+                        ?: error("Cannot open input stream")
+                    stream.use { backupRepo.parseBackupStream(it) }
+                }
             }
             parsed.onSuccess { doc ->
                 if (doc.totalItems == 0 && doc.favoriteGroups.isEmpty()) {
@@ -128,7 +134,8 @@ internal fun BackupSection(backupRepo: BackupRepository) {
         subtitle = stringResource(R.string.settings_backup_import_subtitle),
         onClick = {
             // 国产 ROM 文件管理器常把微信保存的 .json 标为 octet-stream，传 */* 避免文件灰掉不可选，由解码器校验格式
-            importLauncher.launch(arrayOf("*/*"))
+            runCatching { importLauncher.launch(arrayOf("*/*")) }
+                .onFailure { UiToasts.show(context.getString(R.string.backup_import_error_failed)) }
         }
     )
 
@@ -201,7 +208,10 @@ private fun BackupExportSheet(
             (if (includeAiSummaries) counts.aiSummaries else 0)
 
     val appVersion = remember(context) { appVersionName(context) }
-    val isEnglish = remember { Locale.getDefault().language.startsWith("en", ignoreCase = true) }
+    val isEnglish = remember(context.resources.configuration) {
+        val locale = context.resources.configuration.locales[0] ?: Locale.getDefault()
+        locale.language.startsWith("en", ignoreCase = true)
+    }
 
     fun handleSaveUri(uri: Uri?, targetFormat: BackupFormat) {
         if (uri == null) return
@@ -317,6 +327,9 @@ private fun BackupExportSheet(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (busy) {
+                    CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
+                }
                 AppActionButton(
                     text = stringResource(R.string.backup_btn_save_local),
                     enabled = !busy && selection.hasAny && selectedItemCount > 0,
@@ -326,10 +339,15 @@ private fun BackupExportSheet(
                             return@AppActionButton
                         }
                         val fileName = BackupFileHelper.defaultFileName(format)
-                        if (format == BackupFormat.JSON) {
-                            saveJsonLauncher.launch(fileName)
-                        } else {
-                            saveMarkdownLauncher.launch(fileName)
+                        val launched = runCatching {
+                            if (format == BackupFormat.JSON) {
+                                saveJsonLauncher.launch(fileName)
+                            } else {
+                                saveMarkdownLauncher.launch(fileName)
+                            }
+                        }
+                        if (launched.isFailure) {
+                            UiToasts.show(context.getString(R.string.backup_toast_export_failed))
                         }
                     },
                     style = AppActionButtonStyle.Primary,
@@ -447,6 +465,20 @@ private fun BackupImportPreviewDialog(
             style = AppText.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        if (importing) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                    text = stringResource(R.string.common_loading),
+                    style = AppText.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
     }
 }
 
