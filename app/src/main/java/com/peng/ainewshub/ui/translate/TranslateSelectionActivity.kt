@@ -69,7 +69,7 @@ class TranslateSelectionActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         // 防御:无 EXTRA_PROCESS_TEXT 直接关(理论上不会被无参拉起)
-        val text = intent.getStringExtra(Intent.EXTRA_PROCESS_TEXT)
+        val text = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)?.toString()
         if (text.isNullOrBlank()) { finish(); return }
 
         val configStore = AiConfigStore(applicationContext)
@@ -176,7 +176,7 @@ private fun TranslateSheet(
                 .verticalScroll(rememberScrollState())
         ) {
             when (val s = state) {
-                is TranslateState.Loading -> LoadingContent()
+                is TranslateState.Loading -> LoadingContent(original = text)
                 is TranslateState.Success -> SuccessContent(original = text, translated = s.translated)
                 is TranslateState.Error -> ErrorContent(
                     state = s,
@@ -196,18 +196,31 @@ private fun TranslateSheet(
 }
 
 @Composable
-private fun LoadingContent() {
-    Row(
-        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
-    ) {
-        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+private fun LoadingContent(original: String) {
+    Column(modifier = Modifier.fillMaxWidth()) {
         Text(
-            text = stringResource(R.string.translate_in_progress),
-            style = AppText.body,
+            text = stringResource(R.string.translate_original_label),
+            style = AppText.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text(
+            text = original,
+            style = AppText.body,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 16.dp)
+        )
+        Row(
+            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+        ) {
+            CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+            Text(
+                text = stringResource(R.string.translate_in_progress),
+                style = AppText.body,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
     }
 }
 

@@ -76,7 +76,7 @@ class ShortContentException : RuntimeException("content_too_short")
  *  - 目标语言固定简体中文(见 system prompt);
  *  - 请求成功后把 token 用量写入 [AiUsageStore](缓存命中不发请求,自然不统计)。
  */
-class TranslationRepository private constructor(context: Context) {
+class TranslationRepository internal constructor(context: Context) {
 
     private val appContext = context.applicationContext
     private val cacheDir: File? = appContext.cacheDir
@@ -136,6 +136,7 @@ class TranslationRepository private constructor(context: Context) {
     private suspend fun updateMemOnlyLocked(key: String, value: String) {
         val map = cacheLocked()
         map[key] = value
+        dirty = true
         // 淘汰仍需在内存做,否则 memCache 可能突破上限
         while (map.size > MAX_CACHE_ENTRIES) {
             val eldest = map.entries.firstOrNull()?.key ?: break

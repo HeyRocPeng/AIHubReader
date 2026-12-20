@@ -1,7 +1,9 @@
 package com.peng.ainewshub.ui.webview
 
 import android.webkit.WebView
+import com.peng.ainewshub.data.AppException
 import com.peng.ainewshub.data.prefs.AiConfig
+import com.peng.ainewshub.data.repo.ShortContentException
 import com.peng.ainewshub.data.repo.TranslationRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -36,6 +38,18 @@ const val READER_SENTINEL = "#ainewshub-reader"
 private const val BLOCK_SELECTOR =
     "#ainewshub-reader h1,#ainewshub-reader h2,#ainewshub-reader h3,#ainewshub-reader h4," +
         "#ainewshub-reader p,#ainewshub-reader li,#ainewshub-reader blockquote,#ainewshub-reader figcaption"
+
+/** 仅选取不含子级可翻译块的叶子节点，避免 `<blockquote><p>` / `<li><p>` 等嵌套结构重复抽译与重复注入。 */
+internal const val LEAF_BLOCK_FILTER_JS =
+    "function collectLeafBlocks(){" +
+        "var raw=document.querySelectorAll('$BLOCK_SELECTOR');" +
+        "var out=[];" +
+        "for(var i=0;i<raw.length;i++){" +
+        "var el=raw[i];" +
+        "if(!el.querySelector('$BLOCK_SELECTOR')) out.push(el);" +
+        "}" +
+        "return out;" +
+        "}"
 
 /** 单次整页翻译的原文总字符上限:超出部分的块保留原文,防长文烧光额度。 */
 private const val MAX_TRANSLATE_CHARS = 12000
@@ -259,12 +273,14 @@ body { margin:0; padding:24px 22px 112px; background:var(--bg); color:var(--fg);
 #ainewshub-reader img,#ainewshub-reader video { max-width:100%; height:auto; border-radius:8px; }
 #ainewshub-reader a { color:var(--accent); text-decoration:none; }
 #ainewshub-reader pre { overflow-x:auto; padding:12px 14px; background:var(--code-bg);
-                    border-radius:10px; font-size:.88em; }
+                    border-radius:10px; font-size:.88em; line-height:1.5; }
 #ainewshub-reader code { font-family:ui-monospace,Menlo,monospace; background:var(--code-bg);
                     padding:1px 5px; border-radius:4px; font-size:.9em; }
 #ainewshub-reader pre code { background:transparent; padding:0; }
-#ainewshub-reader table { display:block; overflow-x:auto; border-collapse:collapse; max-width:100%; }
+#ainewshub-reader table { display:block; overflow-x:auto; border-collapse:collapse; max-width:100%;
+                      margin:1.2em 0; font-size:.9em; line-height:1.5; }
 #ainewshub-reader th,#ainewshub-reader td { border:1px solid var(--line); padding:6px 10px; }
+#ainewshub-reader th { background:var(--code-bg); font-weight:600; text-align:left; }
 #ainewshub-reader blockquote { margin:1em 0; padding-left:1em;
                            border-left:3px solid var(--line); color:var(--muted); }
 /* 原位双语译文样式 */
@@ -309,7 +325,8 @@ ${article.contentHtml}
 suspend fun extractBlockTexts(webView: WebView): List<String>? {
     val js = """
         (function(){
-          var els = document.querySelectorAll('$BLOCK_SELECTOR');
+          $LEAF_BLOCK_FILTER_JS
+          var els = collectLeafBlocks();
           var arr = [];
           for (var i = 0; i < els.length; i++) {
             var el = els[i];
@@ -349,7 +366,8 @@ internal fun applyInlineTranslations(
         (function(trs, mode){
           try {
             document.body.setAttribute('data-tr-mode', mode);
-            var els = document.querySelectorAll('$BLOCK_SELECTOR');
+            $LEAF_BLOCK_FILTER_JS
+            var els = collectLeafBlocks();
             var count = Math.min(els.length, trs.length);
             for (var i = 0; i < count; i++) {
               var text = trs[i];
@@ -436,10 +454,26 @@ internal fun selectTranslationBatch(
     return TranslationBatchPlan(indices = indices, remainingAfterBatch = remaining)
 }
 
-/** 一次分批翻译的执行结果（累计完整译文数组 + 仍剩余未译块数）。 */
+/** 统计尚未译出且非空白/非过短跳过的文本块数量（用于续译按钮与取消后状态恢复）。 */
+internal fun countRemainingTranslatableBlocks(
+    texts: List<String>,
+    results: List<String?>?,
+    skippedIndices: Set<Int> = emptySet()
+): Int {
+    var count = 0
+    texts.forEachIndexed { i, t ->
+        if (t.isBlank() || i in skippedIndices) return@forEachIndexed
+        val translated = results?.getOrNull(i)
+        if (translated.isNullOrBlank()) count += 1
+    }
+    return count
+}
+
+/** 一次分批翻译的执行结果（累计完整译文数组 + 仍剩余未译块数 + 首个非致命/致命错误）。 */
 internal data class ReaderTranslateResult(
     val results: List<String?>,
-    val remainingCount: Int
+    val remainingCount: Int,
+    val firstError: Throwable? = null
 )
 
 /**
@@ -462,22 +496,42 @@ internal suspend fun translateReaderBlocksChunk(
     if (budget.isEmpty()) return ReaderTranslateResult(results.toList(), plan.remainingAfterBatch)
 
     var done = 0
+    var firstError: Throwable? = null
+    val skippedShort = java.util.Collections.synchronizedSet(mutableSetOf<Int>())
+    var fatalAbort = false
     try {
         supervisorScope {
-            budget.chunked(TRANSLATE_BATCH).forEach { batch ->
-                batch.map { i ->
+            for (batch in budget.chunked(TRANSLATE_BATCH)) {
+                val outcomes = batch.map { i ->
                     async(Dispatchers.Default) {
-                        results[i] = repo.translate(texts[i], config, deferPersist = true).getOrNull()
+                        i to repo.translate(texts[i], config, deferPersist = true)
                     }
                 }.awaitAll()
+                outcomes.forEach { (i, res) ->
+                    res.onSuccess { translated ->
+                        results[i] = translated
+                    }.onFailure { err ->
+                        if (err is ShortContentException) {
+                            skippedShort.add(i)
+                        } else {
+                            if (firstError == null) firstError = err
+                            if (err is AppException.AiAuth || err is AppException.RateLimited) {
+                                fatalAbort = true
+                            }
+                        }
+                    }
+                }
                 done += batch.size
                 onBatch(results.toList(), done, budget.size)
+                if (fatalAbort) break
             }
         }
     } finally {
         runCatching { repo.flush() }
     }
-    return ReaderTranslateResult(results.toList(), plan.remainingAfterBatch)
+    val resultList = results.toList()
+    val remaining = countRemainingTranslatableBlocks(texts, resultList, skippedShort)
+    return ReaderTranslateResult(resultList, remaining, firstError)
 }
 
 /**

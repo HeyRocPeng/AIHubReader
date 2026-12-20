@@ -219,6 +219,9 @@ internal fun injectExcerptHighlights(webView: WebView, excerpts: List<ArticleExc
             for (var li = 0; li < list.length; li++) {
               var item = list[li];
               var q = norm(item.quote);
+              if (q.length > 1 && q.charAt(q.length - 1) === '…') {
+                q = q.slice(0, q.length - 1).trim();
+              }
               if (!q) continue;
               var pre = norm(item.prefix);
               var suf = norm(item.suffix);
@@ -243,20 +246,30 @@ internal fun injectExcerptHighlights(webView: WebView, excerpts: List<ArticleExc
 
 /**
  * 滚动定位到指定摘录的正文高亮位置并短暂闪烁提示。
+ * 通过 [onResult] 回传是否成功命中可见高亮节点。
  */
-internal fun scrollToExcerptHighlight(webView: WebView, excerptId: Long) {
+internal fun scrollToExcerptHighlight(
+    webView: WebView,
+    excerptId: Long,
+    onResult: (Boolean) -> Unit = {}
+) {
     val js = """
         (function(){
           try {
             var marks = document.querySelectorAll('mark.ainewshub-hl[data-excerpt-id="$excerptId"]');
-            if (!marks || !marks.length) return;
+            if (!marks || !marks.length) return '0';
+            var rect = marks[0].getBoundingClientRect();
+            if (rect.width === 0 && rect.height === 0) return '0';
             marks[0].scrollIntoView({behavior:'smooth', block:'center'});
             for (var i = 0; i < marks.length; i++) marks[i].classList.add('ainewshub-hl-flash');
             setTimeout(function(){
               for (var j = 0; j < marks.length; j++) marks[j].classList.remove('ainewshub-hl-flash');
             }, 900);
-          } catch (e) {}
+            return '1';
+          } catch (e) { return '0'; }
         })();
     """.trimIndent()
-    webView.evaluateJavascript(js, null)
+    webView.evaluateJavascript(js) { raw ->
+        onResult(raw?.trim()?.removeSurrounding("\"") == "1")
+    }
 }

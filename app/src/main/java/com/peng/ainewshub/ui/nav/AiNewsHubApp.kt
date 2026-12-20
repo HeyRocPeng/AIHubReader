@@ -30,6 +30,7 @@ import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -313,8 +314,20 @@ internal fun AiNewsHubApp(
     //
     // 记录浏览历史:在此唯一入口拦截,全 App 覆盖。source 为来源标签
     // ("GitHub Trending"/"日报"/"AI HOT"…),由各调用点显式传入,可空。
+    val wideDetailHostRef = remember { object { var active: Boolean = false } }
     val openUrl: (String, String, String?) -> Unit = { url, title, source ->
         if (nav.push(Page.Web(url, title, source))) {
+            scope.launch { browseHistoryRepo.record(url, title, source) }
+        }
+    }
+    val openExternalUrl: (String, String, String?, Boolean) -> Unit = { url, title, source, replaceTopInSplit ->
+        val target = Page.Web(url, title, source)
+        val navigated = if (replaceTopInSplit) {
+            nav.replaceTop(target, ignoreTransitionGuard = true)
+        } else {
+            nav.push(target, ignoreTransitionGuard = true)
+        }
+        if (navigated) {
             scope.launch { browseHistoryRepo.record(url, title, source) }
         }
     }
@@ -559,6 +572,7 @@ internal fun AiNewsHubApp(
             ) {
                 val isExpandedWidth = maxWidth >= SPLIT_PANE_MIN_WIDTH
                 val useWideDetailHost = isExpandedWidth && isDetailOnTop
+                wideDetailHostRef.active = useWideDetailHost
                 val showSplitPane = useWideDetailHost && !splitDetailFullscreen
                 val activeDetailEntry = if (isDetailOnTop) topEntry else null
                 val leftScreen: Screen = if (nav.entries.size >= 2) {
@@ -624,8 +638,14 @@ internal fun AiNewsHubApp(
                 }
 
                 // 单屏模式系统返回 + 预测返回手势(WebView 内层 BackHandler 后组合、优先级更高):
-                // 手势进度实时 seek 到返回目标页;松手完成则播完剩余动画后 pop;中途取消则回弹。
-                PredictiveBackHandler(enabled = !isRoot && !useWideDetailHost) { progress ->
+                // 当宽屏从非双栏页(如 AI 服务设置)退回双栏详情页时,改用普通 BackHandler 避免
+                // 在 leftStateHolder 内临时 seekTo 挂载一个废弃全屏 WebView。
+                val prevPageForBack = if (nav.entries.size > 1) nav.entries[nav.entries.lastIndex - 1].page else null
+                val skipPredictiveToSplit = isExpandedWidth && !useWideDetailHost && prevPageForBack?.isSplitDetail == true
+                BackHandler(enabled = !isRoot && !useWideDetailHost && skipPredictiveToSplit) {
+                    nav.pop()
+                }
+                PredictiveBackHandler(enabled = !isRoot && !useWideDetailHost && !skipPredictiveToSplit) { progress ->
                     val from = screen
                     val to: Screen = if (nav.entries.size > 1) {
                         val prev = nav.entries[nav.entries.lastIndex - 1]
@@ -817,11 +837,13 @@ internal fun AiNewsHubApp(
                 val clipboardSavedMsg = stringResource(R.string.share_link_saved)
                 val clipboardAlreadySavedMsg = stringResource(R.string.share_link_already_saved)
                 val clipboardSourceLabel = stringResource(R.string.read_later_source_external)
+                val replaceOnExternalOpen = useWideDetailHost && topEntry?.page is Page.Web
+                val clipboardBannerBottomExtra = if (topEntry?.page is Page.Web) 62.dp else 0.dp
                 ClipboardLinkBanner(
                     link = if (pendingSharedLink == null) pendingClipboardLink else null,
                     onOpen = { link ->
                         pendingClipboardLink = null
-                        openUrl(link.url, link.title, clipboardSourceLabel)
+                        openExternalUrl(link.url, link.title, clipboardSourceLabel, replaceOnExternalOpen)
                     },
                     onSave = { link ->
                         pendingClipboardLink = null
@@ -834,7 +856,9 @@ internal fun AiNewsHubApp(
                         }
                     },
                     onDismiss = { pendingClipboardLink = null },
-                    modifier = Modifier.align(Alignment.BottomCenter)
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = clipboardBannerBottomExtra)
                 )
 
                 // 全局轻提示胶囊宿主:「已是最新批次」/ 离线兜底 / UiToasts 都从这里浮现，
@@ -877,7 +901,7 @@ internal fun AiNewsHubApp(
                     link = link,
                     onOpen = {
                         onPendingSharedLinkDismissed()
-                        openUrl(link.url, link.title, externalSourceLabel)
+                        openExternalUrl(link.url, link.title, externalSourceLabel, wideDetailHostRef.active && topEntry?.page is Page.Web)
                     },
                     onSave = {
                         onPendingSharedLinkDismissed()

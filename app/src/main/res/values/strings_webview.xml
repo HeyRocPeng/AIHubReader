@@ -158,6 +158,7 @@
     <string name="excerpt_action_open_original">打开原文</string>
     <string name="excerpt_action_delete">删除摘录</string>
     <string name="excerpt_action_locate">定位原文</string>
+    <string name="webview_excerpt_locate_missing">未在当前正文视图中找到该摘录</string>
 
     <!-- ===== 宽屏双栏与右侧 AI 面板 ===== -->
     <string name="webview_split_expand">全屏阅读</string>

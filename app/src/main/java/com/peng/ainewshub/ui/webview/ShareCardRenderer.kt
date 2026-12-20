@@ -78,6 +78,7 @@ internal data class PageShareMeta(
 )
 
 private const val CARD_WIDTH = 1080
+private const val MAX_CARD_HEIGHT_PX = 4096
 private const val FRAME_INSET = 32f
 private const val CONTENT_PADDING_X = 76f
 private const val QR_BOX_SIZE = 188f
@@ -397,7 +398,7 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
     val footerDividerY = maxOf(bodyBottomY + 54f, 520f)
     val footerContentHeight = if (qrMatrix != null) QR_BOX_SIZE else 110f
     val footerTopY = footerDividerY + 38f
-    val totalHeight = (footerTopY + footerContentHeight + 76f).toInt()
+    val totalHeight = (footerTopY + footerContentHeight + 76f).toInt().coerceAtMost(MAX_CARD_HEIGHT_PX)
 
     val bitmap = Bitmap.createBitmap(CARD_WIDTH, totalHeight, Bitmap.Config.ARGB_8888)
     val canvas = Canvas(bitmap)
@@ -497,18 +498,19 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
                 color = cardSubBgColor
                 style = Paint.Style.FILL
             }
-            canvas.drawRoundRect(boxRect, 14f, 14f, boxPaint)
+            val boxPath = android.graphics.Path().apply {
+                addRoundRect(boxRect, 14f, 14f, android.graphics.Path.Direction.CW)
+            }
+            canvas.drawPath(boxPath, boxPaint)
 
             val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = accentColor
                 style = Paint.Style.FILL
             }
-            canvas.drawRoundRect(
-                RectF(boxRect.left, boxRect.top, boxRect.left + 8f, boxRect.bottom),
-                4f,
-                4f,
-                barPaint
-            )
+            canvas.save()
+            canvas.clipPath(boxPath)
+            canvas.drawRect(boxRect.left, boxRect.top, boxRect.left + 8f, boxRect.bottom, barPaint)
+            canvas.restore()
 
             var innerY = summaryTldrTopY + summaryTldrPaddingV
             if (data.summaryTldrLabel.isNotBlank()) {
@@ -680,13 +682,15 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
 
     val footerSubtitle = data.footerSubtitle.trim()
     val infoCenterY = footerTopY + footerContentHeight / 2f
-    val primaryY = if (footerSubtitle.isNotEmpty()) infoCenterY - 14f else infoCenterY + 10f
-    val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = accentColor
-        style = Paint.Style.FILL
+    if (qrMatrix != null) {
+        val primaryY = if (footerSubtitle.isNotEmpty()) infoCenterY - 14f else infoCenterY + 10f
+        val dotPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = accentColor
+            style = Paint.Style.FILL
+        }
+        canvas.drawCircle(CONTENT_PADDING_X + 6f, primaryY - 9f, 5.5f, dotPaint)
+        canvas.drawText(clippedScanHint, CONTENT_PADDING_X + 22f, primaryY, primaryFooterPaint)
     }
-    canvas.drawCircle(CONTENT_PADDING_X + 6f, primaryY - 9f, 5.5f, dotPaint)
-    canvas.drawText(clippedScanHint, CONTENT_PADDING_X + 22f, primaryY, primaryFooterPaint)
 
     if (footerSubtitle.isNotEmpty()) {
         val subtitlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -700,7 +704,8 @@ internal fun renderShareCard(data: ShareCardData, darkStyle: Boolean): Bitmap {
             footerTextMaxWidth,
             TextUtils.TruncateAt.END
         ).toString()
-        canvas.drawText(clippedSubtitle, CONTENT_PADDING_X, infoCenterY + 32f, subtitlePaint)
+        val subtitleY = if (qrMatrix != null) infoCenterY + 32f else infoCenterY + 8f
+        canvas.drawText(clippedSubtitle, CONTENT_PADDING_X, subtitleY, subtitlePaint)
     }
 
     if (qrMatrix != null) {
@@ -919,6 +924,50 @@ internal suspend fun shareCardBitmap(context: Context, bitmap: Bitmap, title: St
 }
 
 /**
+ * 将网页 `data:image/...;base64,...` 图片解码写入 cacheDir/share_cards/ 后经 FileProvider 分享，
+ * 避免直接把数百 KB base64 字符串塞入 Intent.EXTRA_TEXT 触发 TransactionTooLargeException。
+ */
+internal suspend fun shareDataImage(context: Context, dataUrl: String) {
+    val saved = withContext(Dispatchers.IO) {
+        runCatching {
+            val comma = dataUrl.indexOf(',')
+            if (comma <= 0) return@runCatching null
+            val header = dataUrl.substring(5, comma) // strip "data:"
+            val isBase64 = header.endsWith(";base64", ignoreCase = true)
+            if (!isBase64) return@runCatching null
+            val mime = header.substringBefore(';').lowercase(Locale.ROOT)
+                .takeIf { it.startsWith("image/") } ?: "image/png"
+            val ext = when {
+                mime.contains("jpeg") || mime.contains("jpg") -> "jpg"
+                mime.contains("webp") -> "webp"
+                mime.contains("gif") -> "gif"
+                else -> "png"
+            }
+            val bytes = android.util.Base64.decode(dataUrl.substring(comma + 1), android.util.Base64.DEFAULT)
+            if (bytes.isEmpty()) return@runCatching null
+            val dir = File(context.cacheDir, SHARE_CARDS_DIR).apply { mkdirs() }
+            pruneOldCardFiles(dir)
+            val target = File(dir, "img_${System.currentTimeMillis()}.$ext")
+            FileOutputStream(target).use { out -> out.write(bytes) }
+            target to mime
+        }.onFailure { Log.w("ShareCard", "分享 data 图片失败", it) }.getOrNull()
+    }
+    if (saved == null) {
+        UiToasts.show(context.getString(R.string.webview_share_card_failed))
+        return
+    }
+    val (file, mime) = saved
+    val uri = FileProvider.getUriForFile(context, "${context.packageName}.fileprovider", file)
+    val intent = Intent(Intent.ACTION_SEND).apply {
+        type = mime
+        putExtra(Intent.EXTRA_STREAM, uri)
+        clipData = ClipData.newUri(context.contentResolver, "share_image", uri)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    context.startActivity(Intent.createChooser(intent, context.getString(R.string.common_share)))
+}
+
+/**
  * 将分享卡片保存到系统相册(Pictures/AI HubReader)。
  * API ≥ 29 走 MediaStore 无需存储权限; API < 29 需调用方先确保 WRITE_EXTERNAL_STORAGE。
  */
@@ -939,10 +988,19 @@ internal suspend fun saveCardBitmapToGallery(context: Context, bitmap: Bitmap) {
                     MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                     values
                 ) ?: return@runCatching false
-                context.contentResolver.openOutputStream(uri)?.use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                } ?: return@runCatching false
-                true
+                try {
+                    val wrote = context.contentResolver.openOutputStream(uri)?.use { out ->
+                        bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                    } ?: false
+                    if (!wrote) {
+                        context.contentResolver.delete(uri, null, null)
+                        return@runCatching false
+                    }
+                    true
+                } catch (e: Throwable) {
+                    runCatching { context.contentResolver.delete(uri, null, null) }
+                    throw e
+                }
             } else {
                 val dir = File(
                     Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES),

@@ -69,6 +69,7 @@ import com.peng.ainewshub.ui.components.TopBarBackButton
 import com.peng.ainewshub.ui.components.TopBarIconButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -272,7 +273,7 @@ fun WebViewScreen(
     // 顶栏与底栏同步随网页滚动隐现:向下滚动双双隐藏进入沉浸阅读,向上滚动或回顶滑回。
     // 累积量为瞬态值(普通 var 即可),方向反转即清零防边缘抖动;阈值 24dp 防手指微颤误切。
     var chromeBarsVisible by remember { mutableStateOf(true) }
-    var scrollAccum = 0
+    val scrollAccumRef = remember { object { var value: Int = 0 } }
     val density = LocalDensity.current
     val barsScrollThreshold = with(density) { 24.dp.toPx() }
     val hideTopMinScrollPx = with(density) { 64.dp.roundToPx() }
@@ -336,6 +337,7 @@ fun WebViewScreen(
         object {
             var percent: Int = 0
             var maxPercent: Int = 0
+            var entrySessionMaxPercent: Int = 0
             var url: String? = null
             var syncEntryUrl: Boolean = false
         }
@@ -402,7 +404,7 @@ fun WebViewScreen(
                     readingProgressRef.url.orEmpty()
                 }
             }
-            val finishedMaxPct = readingProgressRef.maxPercent
+            val finishedMaxPct = readingProgressRef.entrySessionMaxPercent
             val shouldPromptRemove = readLaterRepo != null &&
                 readLaterInQueueRef.inQueue &&
                 finishedMaxPct >= 90 &&
@@ -683,6 +685,10 @@ fun WebViewScreen(
     LaunchedEffect(currentUrl, aiConfig.summaryEnabled, summaryLang) {
         summaryJobRef.job?.cancel()
         summaryState = null
+        showSummarySheet = false
+        explainJobRef.job?.cancel()
+        explainTarget = null
+        explainState = null
         hasSummaryCache = if (aiConfig.summaryEnabled && currentUrl.isNotBlank()) {
             summaryRepo.hasCached(currentUrl, summaryLang)
         } else {
@@ -847,8 +853,10 @@ fun WebViewScreen(
                 translateMode = TranslateDisplayMode.Bilingual
                 translateRemainingBlocks = 0
             }
+            var extractedTexts: List<String>? = null
             try {
                 val texts = extractBlockTexts(web)
+                extractedTexts = texts
                 if (texts.isNullOrEmpty() || texts.all { it.isBlank() }) {
                     toast(context.getString(R.string.webview_toast_nothing_to_translate))
                     return@launch
@@ -870,12 +878,26 @@ fun WebViewScreen(
                 if (runResult.results.none { it != null }) {
                     translateResults = null
                     translateRemainingBlocks = 0
-                    toast(context.getString(R.string.translate_failed))
+                    val reason = runResult.firstError?.toUiError(context)?.message
+                    toast(reason ?: context.getString(R.string.translate_failed))
                 } else {
                     translateResults = runResult.results
                     translateRemainingBlocks = runResult.remainingCount
                     applyInlineTranslations(web, runResult.results, translateMode)
+                    if (excerptCtrl.excerpts.isNotEmpty()) {
+                        web.post { injectExcerptHighlights(web, excerptCtrl.excerpts) }
+                    }
                 }
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                val currentPartial = translateResults
+                val textsSnapshot = extractedTexts
+                if (textsSnapshot != null && currentPartial?.any { it != null } == true) {
+                    translateRemainingBlocks = countRemainingTranslatableBlocks(textsSnapshot, currentPartial)
+                    if (excerptCtrl.excerpts.isNotEmpty()) {
+                        web.post { injectExcerptHighlights(web, excerptCtrl.excerpts) }
+                    }
+                }
+                throw ce
             } finally {
                 translating = false
                 translateProgress = null
@@ -1048,10 +1070,15 @@ fun WebViewScreen(
                     },
                     actions = {
                         if (aiConfig.summaryEnabled) {
+                            val isStreamingSummary = summaryState is AiSummaryUiState.Loading
                             TopBarActionPill(
-                                text = stringResource(R.string.webview_action_summary),
+                                text = if (isStreamingSummary && !showSummarySheet) {
+                                    "${stringResource(R.string.webview_action_summary)} …"
+                                } else {
+                                    stringResource(R.string.webview_action_summary)
+                                },
                                 onClick = { openSummary(forceRefresh = false) },
-                                style = if (hasSummaryCache) {
+                                style = if (hasSummaryCache || isStreamingSummary) {
                                     TopBarActionStyle.PrimaryFilled
                                 } else {
                                     TopBarActionStyle.Primary
@@ -1308,20 +1335,20 @@ fun WebViewScreen(
                         setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
                             val dy = scrollY - oldScrollY
                             if (dy != 0) {
-                                if ((scrollAccum > 0) != (dy > 0)) scrollAccum = 0
-                                scrollAccum += dy
+                                if ((scrollAccumRef.value > 0) != (dy > 0)) scrollAccumRef.value = 0
+                                scrollAccumRef.value += dy
                                 if (scrollY <= 8 && !chromeBarsVisible) {
                                     chromeBarsVisible = true
-                                    scrollAccum = 0
-                                } else if (scrollAccum > barsScrollThreshold &&
+                                    scrollAccumRef.value = 0
+                                } else if (scrollAccumRef.value > barsScrollThreshold &&
                                     scrollY > hideTopMinScrollPx &&
                                     chromeBarsVisible
                                 ) {
                                     chromeBarsVisible = false
-                                    scrollAccum = 0
-                                } else if (scrollAccum < -barsScrollThreshold && !chromeBarsVisible) {
+                                    scrollAccumRef.value = 0
+                                } else if (scrollAccumRef.value < -barsScrollThreshold && !chromeBarsVisible) {
                                     chromeBarsVisible = true
-                                    scrollAccum = 0
+                                    scrollAccumRef.value = 0
                                 }
                             }
                             // 阅读进度(普通页与阅读模式均记录):仅在用户主动滑动后才记录与落库,
@@ -1339,6 +1366,9 @@ fun WebViewScreen(
                                 }
                                 readingProgressRef.percent = pct
                                 if (pct > readingProgressRef.maxPercent) readingProgressRef.maxPercent = pct
+                                if (!entryNavRef.navigatedAway && pct > readingProgressRef.entrySessionMaxPercent) {
+                                    readingProgressRef.entrySessionMaxPercent = pct
+                                }
                                 readingProgressRef.url = currentUrl
                                 readingProgressRef.syncEntryUrl = !entryNavRef.navigatedAway
                             }
@@ -1353,6 +1383,9 @@ fun WebViewScreen(
                                 when (uri.scheme?.lowercase()) {
                                     "http", "https" -> {
                                         if (request.hasGesture()) {
+                                            if (!entryNavRef.navigatedAway) {
+                                                readingProgressRef.entrySessionMaxPercent = 0
+                                            }
                                             entryNavRef.navigatedAway = true
                                             navigatedAway = true
                                         }
@@ -1373,6 +1406,7 @@ fun WebViewScreen(
                                 resumeScrollJobRef.job?.cancel()
                                 // 新页面起始:顶/底栏复位为可见,阅读进度归零
                                 chromeBarsVisible = true
+                                scrollAccumRef.value = 0
                                 readingPercent = 0
                                 scrollPulseTick = 0
                                 // 离开当前页(站内跳转/进出阅读模式):旧页进度先落库再清空,
@@ -1411,7 +1445,10 @@ fun WebViewScreen(
                                 // 触发当前文章摘录高亮同步
                                 excerptCtrl.onPageFinished()
                                 // 回写真实标题到浏览历史/收藏/稍后读(过滤 URL 与占位标题,避免覆写已存好的标题)
-                                if (resolvedUrl == entryUrl) entryNavRef.navigatedAway = false
+                                if (resolvedUrl == entryUrl) {
+                                    entryNavRef.navigatedAway = false
+                                    navigatedAway = false
+                                }
                                 val resolvedTitle = view.title?.trim()
                                 if (loadError == null && WebTitleFilter.isUsableWebTitle(resolvedTitle, resolvedUrl)) {
                                     pageTitle = resolvedTitle!!
@@ -1679,14 +1716,19 @@ fun WebViewScreen(
                 resumeProgress = null
             }
         }
+        val floatingBottomPadding by animateDpAsState(
+            targetValue = if (chromeBarsVisible) 68.dp else 16.dp,
+            animationSpec = tween(Motion.MEDIUM, easing = Motion.EmphasizedDecel),
+            label = "floating_bar_bottom"
+        )
         if (fullscreenView == null) {
             androidx.compose.animation.AnimatedVisibility(
                 visible = resumeProgress != null,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    // 消费导航栏 inset 后再抬高 64dp 避开悬浮底栏(兼容三键导航)
+                    // 消费导航栏 inset 后跟随底栏高度过渡(兼容三键导航)
                     .navigationBarsPadding()
-                    .padding(bottom = 64.dp),
+                    .padding(bottom = floatingBottomPadding),
                 enter = fadeIn(),
                 exit = fadeOut()
             ) {
@@ -1738,7 +1780,7 @@ fun WebViewScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .navigationBarsPadding()
-                    .padding(bottom = if (chromeBarsVisible) 60.dp else 16.dp),
+                    .padding(bottom = floatingBottomPadding),
                 enter = fadeIn(tween(Motion.SHORT)),
                 exit = fadeOut(tween(Motion.SHORT))
             ) {
@@ -1934,9 +1976,15 @@ fun WebViewScreen(
             ) {
                 ImageLightboxOverlay(
                     state = state,
-                    refererUrl = currentUrl,
+                    refererUrl = if (readerActive) "" else currentUrl,
                     onSaveImage = { imgUrl -> savePressedImage(imgUrl) },
-                    onShareImage = { imgUrl -> shareText(context, pageTitle, imgUrl) },
+                    onShareImage = { imgUrl ->
+                        if (imgUrl.startsWith("data:", ignoreCase = true)) {
+                            scope.launch { shareDataImage(context, imgUrl) }
+                        } else {
+                            shareText(context, pageTitle, imgUrl)
+                        }
+                    },
                     onDismiss = { lightboxState = null }
                 )
             }
@@ -1960,7 +2008,8 @@ fun WebViewScreen(
             }
         }
 
-        // 窄屏/分栏窄右栏(< 720dp)降级为底部弹层;宽屏(>= 720dp)由上方右侧停靠面板承载
+        // 窄屏/分栏窄右栏(< 720dp)降级为底部弹层;宽屏(>= 720dp)由上方右侧停靠面板承载;
+        // 两者互斥，防止宽屏双开后折叠变窄时叠加两层 ModalBottomSheet。
         if (!useSideSheet && showSummarySheet && activeSummaryState != null) {
             AiSummarySheet(
                 title = pageTitle,
@@ -2000,9 +2049,7 @@ fun WebViewScreen(
                     showSummarySheet = false
                 }
             )
-        }
-
-        if (!useSideSheet && activeExplainTarget != null && activeExplainState != null) {
+        } else if (!useSideSheet && activeExplainTarget != null && activeExplainState != null) {
             AiExplainSheet(
                 selectedText = activeExplainTarget.first,
                 state = activeExplainState,
@@ -2089,7 +2136,15 @@ fun WebViewScreen(
 
     WebExcerptOverlays(
         controller = excerptCtrl,
-        onLocate = { item -> webViewRef.web?.let { scrollToExcerptHighlight(it, item.id) } },
+        onLocate = { item ->
+            webViewRef.web?.let { web ->
+                scrollToExcerptHighlight(web, item.id) { found ->
+                    if (!found) {
+                        UiToasts.show(context.getString(R.string.webview_excerpt_locate_missing))
+                    }
+                }
+            }
+        },
         onShareCard = { quote ->
             shareQuote = quote
             shareExcerpt = null
@@ -2253,7 +2308,7 @@ private fun WebExcerptOverlays(
                         context.getString(R.string.excerpt_toast_deleted),
                         context.getString(R.string.history_undo)
                     ) {
-                        scope.launch { repo.restore(deleted) }
+                        repo.restoreAsync(deleted)
                     }
                 }
             }

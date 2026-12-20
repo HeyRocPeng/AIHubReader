@@ -6,8 +6,13 @@ import com.peng.ainewshub.data.db.ArticleExcerptDao
 import com.peng.ainewshub.data.db.ArticleExcerptEntity
 import com.peng.ainewshub.ui.webview.cleanShareUrl
 import com.peng.ainewshub.ui.webview.extractDisplayHost
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.map
 
 /** 单条摘录正文字符上限，防止误全选整篇文章导致超大文本落库。 */
 internal const val MAX_EXCERPT_QUOTE_CHARS = 4000
@@ -69,8 +74,17 @@ class ArticleExcerptRepository(
 ) {
     constructor(context: Context) : this(AppDatabase.get(context).articleExcerptDao())
 
+    private val asyncScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /** 分页摘录列表（按创建时间倒序）。 */
     fun observePage(limit: Int): Flow<List<ArticleExcerptEntity>> = dao.observePage(limit)
+
+    /** 全库搜索摘录（匹配正文 / 想法 / 标题 / 域名 / 来源）。 */
+    fun search(query: String, limit: Int): Flow<List<ArticleExcerptEntity>> {
+        val trimmed = query.trim()
+        if (trimmed.isEmpty()) return dao.observePage(limit)
+        return dao.search(escapeLikePattern(trimmed), limit)
+    }
 
     /** 摘录总数流。 */
     fun observeCount(): Flow<Int> = dao.observeCount()
@@ -167,6 +181,11 @@ class ArticleExcerptRepository(
 
     /** 恢复单条摘录（供左滑删除撤销使用）。 */
     suspend fun restore(entity: ArticleExcerptEntity): Long = dao.insert(entity)
+
+    /** 跨页面安全的异步恢复（退出 WebView 后点顶部撤销仍可完成）。 */
+    fun restoreAsync(entity: ArticleExcerptEntity) {
+        asyncScope.launch { runCatching { dao.insert(entity) } }
+    }
 
     /** 清空全部摘录。 */
     suspend fun clearAll() {

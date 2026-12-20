@@ -13,6 +13,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -28,6 +29,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
@@ -262,9 +264,11 @@ internal fun InlineTranslateBar(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
         modifier = modifier
+            .padding(horizontal = 12.dp)
             .clip(CircleShape)
             .background(cs.surface.copy(alpha = AppAlpha.barOverlay))
             .border(1.dp, cs.outlineVariant, CircleShape)
+            .horizontalScroll(rememberScrollState())
             .padding(horizontal = 10.dp, vertical = 6.dp)
     ) {
         if (translating) {
@@ -277,6 +281,7 @@ internal fun InlineTranslateBar(
                 text = statusText,
                 style = AppText.caption,
                 color = cs.onSurfaceVariant,
+                maxLines = 1,
                 modifier = Modifier.padding(horizontal = 4.dp)
             )
             Text(
@@ -284,6 +289,7 @@ internal fun InlineTranslateBar(
                 style = AppText.caption,
                 fontWeight = FontWeight.SemiBold,
                 color = cs.primary,
+                maxLines = 1,
                 modifier = Modifier
                     .clip(CircleShape)
                     .clickable(onClick = onCancel)
@@ -317,6 +323,7 @@ internal fun InlineTranslateBar(
                     style = AppText.caption,
                     fontWeight = FontWeight.SemiBold,
                     color = cs.primary,
+                    maxLines = 1,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(onClick = onContinueTranslate)
@@ -334,6 +341,7 @@ internal fun InlineTranslateBar(
                     text = stringResource(R.string.webview_tr_copy),
                     style = AppText.caption,
                     color = cs.onSurfaceVariant,
+                    maxLines = 1,
                     modifier = Modifier
                         .clip(CircleShape)
                         .clickable(onClick = onCopyTranslated)
@@ -366,6 +374,7 @@ private fun TranslateModePill(
         style = AppText.caption,
         fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
         color = textColor,
+        maxLines = 1,
         modifier = Modifier
             .clip(CircleShape)
             .background(bgColor)

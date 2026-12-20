@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -246,7 +247,9 @@ private fun AiSummaryPanelBody(
                     Text(
                         text = stringResource(R.string.webview_summary_sheet_title),
                         style = AppText.titleItem,
-                        color = cs.onSurface
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 when (state) {
@@ -255,6 +258,7 @@ private fun AiSummaryPanelBody(
                             text = stringResource(R.string.common_cancel),
                             style = AppText.bodySmall,
                             color = cs.onSurfaceVariant,
+                            maxLines = 1,
                             modifier = Modifier
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable(onClick = onCancelLoading)
@@ -267,20 +271,22 @@ private fun AiSummaryPanelBody(
                                 text = stringResource(R.string.webview_summary_action_regenerate),
                                 style = AppText.bodySmall,
                                 color = cs.onSurfaceVariant,
+                                maxLines = 1,
                                 modifier = Modifier
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable(onClick = onRegenerate)
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
                             )
                         }
                         Text(
                             text = stringResource(R.string.webview_summary_action_copy),
                             style = AppText.bodySmall,
                             color = cs.onSurfaceVariant,
+                            maxLines = 1,
                             modifier = Modifier
                                 .clip(MaterialTheme.shapes.small)
                                 .clickable { onCopy(state.summary) }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .padding(horizontal = 6.dp, vertical = 6.dp)
                         )
                         if (onShareCard != null) {
                             Text(
@@ -288,10 +294,11 @@ private fun AiSummaryPanelBody(
                                 style = AppText.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.primary,
+                                maxLines = 1,
                                 modifier = Modifier
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable { onShareCard(state.summary) }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
                             )
                         }
                         if (onOpenOriginal != null) {
@@ -300,10 +307,11 @@ private fun AiSummaryPanelBody(
                                 style = AppText.bodySmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = cs.primary,
+                                maxLines = 1,
                                 modifier = Modifier
                                     .clip(MaterialTheme.shapes.small)
                                     .clickable(onClick = onOpenOriginal)
-                                    .padding(horizontal = 8.dp, vertical = 6.dp)
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
                             )
                         }
                     }
@@ -400,26 +408,28 @@ private fun AiSummaryPanelBody(
                 }
                 is AiSummaryUiState.Loading, is AiSummaryUiState.Success -> {
                     // Loading 与 Success 共用同一滚动容器,流式结束时滚动位置与视觉层次零跳变
-                    Column(
-                        modifier = bodyModifier.verticalScroll(scrollState),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
-                    ) {
-                        when (state) {
-                            is AiSummaryUiState.Loading -> {
-                                SummaryStreamingBody(
-                                    state = state,
-                                    reasoningExpanded = reasoningExpanded,
-                                    onToggleReasoning = { reasoningExpanded = !reasoningExpanded }
-                                )
+                    SelectionContainer(modifier = bodyModifier) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().verticalScroll(scrollState),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            when (state) {
+                                is AiSummaryUiState.Loading -> {
+                                    SummaryStreamingBody(
+                                        state = state,
+                                        reasoningExpanded = reasoningExpanded,
+                                        onToggleReasoning = { reasoningExpanded = !reasoningExpanded }
+                                    )
+                                }
+                                is AiSummaryUiState.Success -> {
+                                    SummarySuccessBody(
+                                        summary = state.summary,
+                                        reasoningExpanded = reasoningExpanded,
+                                        onToggleReasoning = { reasoningExpanded = !reasoningExpanded }
+                                    )
+                                }
+                                is AiSummaryUiState.Error -> Unit
                             }
-                            is AiSummaryUiState.Success -> {
-                                SummarySuccessBody(
-                                    summary = state.summary,
-                                    reasoningExpanded = reasoningExpanded,
-                                    onToggleReasoning = { reasoningExpanded = !reasoningExpanded }
-                                )
-                            }
-                            is AiSummaryUiState.Error -> Unit
                         }
                     }
                 }
@@ -654,12 +664,13 @@ private fun SummaryErrorBody(
     Column(
         modifier = modifier.padding(vertical = 24.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterVertically)
     ) {
         Text(
             text = message,
             style = AppText.body,
-            color = cs.onSurfaceVariant
+            color = cs.onSurfaceVariant,
+            textAlign = androidx.compose.ui.text.style.TextAlign.Center
         )
         if (canRetry) {
             TextButton(onClick = onRetry) {

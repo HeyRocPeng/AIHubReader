@@ -334,7 +334,9 @@ internal class SelectionWebView(context: Context) : WebView(context) {
         evaluateJavascript(js) { raw ->
             val inner = raw?.let { runCatching { JSONTokener(it).nextValue() as? String }.getOrNull() }
             val obj = inner?.let { runCatching { org.json.JSONObject(it) }.getOrNull() }
-            val quote = obj?.optString("text")?.let { normalizeSelectionQuote(it) }
+            val quote = obj?.optString("text")?.let {
+                com.peng.ainewshub.data.repo.sanitizeExcerptQuote(it).takeIf { cleaned -> cleaned.isNotEmpty() }
+            }
             val pre = obj?.optString("pre").orEmpty()
             val suf = obj?.optString("suf").orEmpty()
             onReady(quote, pre, suf)

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -34,6 +35,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -248,8 +250,9 @@ internal fun ImageLightboxOverlay(
                     fontWeight = FontWeight.SemiBold,
                     color = Color.White,
                     modifier = Modifier
+                        .heightIn(min = 48.dp)
                         .clickable(onClick = onDismiss)
-                        .padding(horizontal = 10.dp, vertical = 6.dp)
+                        .padding(horizontal = 12.dp, vertical = 12.dp)
                 )
             }
         }
@@ -291,8 +294,9 @@ internal fun ImageLightboxOverlay(
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clickable { onSaveImage(currentImage.url) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
                     )
                     Text(
                         text = stringResource(R.string.common_share),
@@ -300,8 +304,9 @@ internal fun ImageLightboxOverlay(
                         fontWeight = FontWeight.SemiBold,
                         color = Color.White,
                         modifier = Modifier
+                            .heightIn(min = 48.dp)
                             .clickable { onShareImage(currentImage.url) }
-                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 12.dp)
                     )
                 }
             }
@@ -342,12 +347,15 @@ private fun ZoomableLightboxPage(
         )
     }
 
-    val request = remember(imageUrl, refererUrl) {
+    var retryCount by remember(imageUrl) { mutableIntStateOf(0) }
+    var useNoReferer by remember(imageUrl) { mutableStateOf(refererUrl.isBlank()) }
+
+    val request = remember(imageUrl, refererUrl, retryCount, useNoReferer) {
         ImageRequest.Builder(context)
             .data(imageUrl)
             .apply {
-                if (refererUrl.startsWith("http://", ignoreCase = true) ||
-                    refererUrl.startsWith("https://", ignoreCase = true)
+                if (!useNoReferer && (refererUrl.startsWith("http://", ignoreCase = true) ||
+                        refererUrl.startsWith("https://", ignoreCase = true))
                 ) {
                     addHeader("Referer", refererUrl)
                 }
@@ -408,12 +416,29 @@ private fun ZoomableLightboxPage(
                 }
             },
             error = {
-                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(
-                        text = stringResource(R.string.webview_lightbox_load_failed),
-                        style = AppText.bodySmall,
-                        color = Color.White.copy(alpha = AppAlpha.barOverlay)
-                    )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .clickable {
+                            useNoReferer = !useNoReferer
+                            retryCount++
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(
+                            text = stringResource(R.string.webview_lightbox_load_failed),
+                            style = AppText.bodySmall,
+                            color = Color.White.copy(alpha = AppAlpha.barOverlay)
+                        )
+                        Text(
+                            text = stringResource(R.string.common_retry),
+                            style = AppText.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+                    }
                 }
             },
             modifier = Modifier

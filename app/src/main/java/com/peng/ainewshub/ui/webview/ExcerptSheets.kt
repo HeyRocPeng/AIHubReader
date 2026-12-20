@@ -6,9 +6,11 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -104,6 +106,7 @@ fun ExcerptDetailSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
                     .clip(MaterialTheme.shapes.medium)
                     .background(functionalCardColor())
                     .padding(horizontal = 14.dp, vertical = 12.dp)
@@ -111,7 +114,7 @@ fun ExcerptDetailSheet(
                 Box(
                     modifier = Modifier
                         .width(3.dp)
-                        .heightIn(min = 24.dp)
+                        .fillMaxHeight()
                         .clip(CircleShape)
                         .background(cs.primary.copy(alpha = AppAlpha.primaryEmphasis))
                 )
@@ -152,7 +155,20 @@ fun ExcerptDetailSheet(
                 placeholder = { Text(stringResource(R.string.excerpt_note_placeholder)) },
                 minLines = 2,
                 maxLines = 5,
-                shape = MaterialTheme.shapes.medium
+                shape = MaterialTheme.shapes.medium,
+                supportingText = if (noteDraft.length >= MAX_EXCERPT_NOTE_CHARS - 100) {
+                    {
+                        Text(
+                            text = "${noteDraft.length}/$MAX_EXCERPT_NOTE_CHARS",
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant,
+                            modifier = Modifier.fillMaxWidth(),
+                            textAlign = androidx.compose.ui.text.style.TextAlign.End
+                        )
+                    }
+                } else {
+                    null
+                }
             )
 
             if (noteChanged) {
@@ -313,12 +329,15 @@ internal fun PageExcerptsSheet(
                         Column(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
                         ) {
-                            Row(verticalAlignment = Alignment.Top) {
+                            Row(
+                                verticalAlignment = Alignment.Top,
+                                modifier = Modifier.height(IntrinsicSize.Min)
+                            ) {
                                 Box(
                                     modifier = Modifier
-                                        .padding(top = 4.dp)
+                                        .padding(vertical = 2.dp)
                                         .width(2.5.dp)
-                                        .height(18.dp)
+                                        .fillMaxHeight()
                                         .clip(CircleShape)
                                         .background(cs.primary.copy(alpha = AppAlpha.primaryEmphasis))
                                 )

@@ -153,6 +153,7 @@
     <string name="excerpt_action_open_original">Open article</string>
     <string name="excerpt_action_delete">Delete</string>
     <string name="excerpt_action_locate">Locate</string>
+    <string name="webview_excerpt_locate_missing">Excerpt not found in current view</string>
 
     <!-- ===== Wide-screen split pane & AI side panel ===== -->
     <string name="webview_split_expand">Expand reader</string>

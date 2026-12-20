@@ -10,6 +10,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -129,16 +130,20 @@ internal fun ClipboardLinkBanner(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Icon(
-                        imageVector = Icons.Outlined.Close,
-                        contentDescription = stringResource(R.string.common_ignore),
-                        tint = cs.onSurfaceVariant,
+                    Box(
+                        contentAlignment = Alignment.Center,
                         modifier = Modifier
+                            .size(40.dp)
                             .clip(CircleShape)
                             .clickable(onClick = onDismiss)
-                            .padding(4.dp)
-                            .size(16.dp)
-                    )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Close,
+                            contentDescription = stringResource(R.string.common_ignore),
+                            tint = cs.onSurfaceVariant,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
 
                 Spacer(Modifier.height(6.dp))

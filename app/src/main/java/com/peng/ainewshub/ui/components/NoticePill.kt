@@ -154,7 +154,7 @@ fun NoticePillHost(
                 dismissOnBackPress = false,
                 dismissOnClickOutside = false,
                 usePlatformDefaultWidth = false,
-                decorFitsSystemWindows = true
+                decorFitsSystemWindows = false
             )
         ) {
             val view = LocalView.current
@@ -205,7 +205,7 @@ fun NoticePillHost(
                                 text = notice.message,
                                 style = AppText.caption,
                                 color = cs.onSurface,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f, fill = false)
                             )

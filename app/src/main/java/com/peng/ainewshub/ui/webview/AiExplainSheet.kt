@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
@@ -124,6 +125,7 @@ private fun AiExplainPanelBody(
     modifier: Modifier = Modifier
 ) {
     val cs = MaterialTheme.colorScheme
+    val scrollState = rememberScrollState()
     Column(modifier = modifier) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -142,7 +144,21 @@ private fun AiExplainPanelBody(
                     Text(
                         text = stringResource(R.string.webview_explain_sheet_title),
                         style = AppText.titleItem,
-                        color = cs.onSurface
+                        color = cs.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (state is AiExplainUiState.Streaming) {
+                    Text(
+                        text = stringResource(R.string.common_cancel),
+                        style = AppText.bodySmall,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        modifier = Modifier
+                            .clip(MaterialTheme.shapes.small)
+                            .clickable(onClick = onCancel)
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
                     )
                 }
                 if (state is AiExplainUiState.Success) {
@@ -151,6 +167,7 @@ private fun AiExplainPanelBody(
                         style = AppText.bodySmall,
                         fontWeight = FontWeight.SemiBold,
                         color = cs.primary,
+                        maxLines = 1,
                         modifier = Modifier
                             .clip(MaterialTheme.shapes.small)
                             .clickable { onCopy(state.text) }
@@ -194,55 +211,52 @@ private fun AiExplainPanelBody(
             Spacer(Modifier.height(14.dp))
 
             when (state) {
-                is AiExplainUiState.Streaming -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 200.dp)
-                            .verticalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        if (state.partialText.isNotBlank()) {
-                            Text(
-                                text = state.partialText,
-                                style = AppText.body,
-                                color = cs.onSurface
-                            )
-                        }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                is AiExplainUiState.Streaming, is AiExplainUiState.Success -> {
+                    SelectionContainer {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 200.dp)
+                                .verticalScroll(scrollState),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp,
-                                color = cs.primary
-                            )
-                            Text(
-                                text = stringResource(R.string.webview_explain_loading),
-                                style = AppText.bodySmall,
-                                color = cs.onSurfaceVariant,
-                                modifier = Modifier.weight(1f)
-                            )
-                            TextButton(onClick = onCancel) {
-                                Text(stringResource(R.string.common_cancel))
+                            when (state) {
+                                is AiExplainUiState.Streaming -> {
+                                    if (state.partialText.isNotBlank()) {
+                                        Text(
+                                            text = renderStreamingInlineBold(state.partialText),
+                                            style = AppText.body,
+                                            color = cs.onSurface
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                    ) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = cs.primary
+                                        )
+                                        Text(
+                                            text = stringResource(R.string.webview_explain_loading),
+                                            style = AppText.bodySmall,
+                                            color = cs.onSurfaceVariant,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                }
+                                is AiExplainUiState.Success -> {
+                                    Text(
+                                        text = renderInlineBold(state.text),
+                                        style = AppText.body,
+                                        color = cs.onSurface
+                                    )
+                                }
+                                is AiExplainUiState.Error -> Unit
                             }
                         }
-                    }
-                }
-                is AiExplainUiState.Success -> {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(min = 200.dp)
-                            .verticalScroll(rememberScrollState())
-                    ) {
-                        Text(
-                            text = state.text,
-                            style = AppText.body,
-                            color = cs.onSurface
-                        )
                     }
                 }
                 is AiExplainUiState.Error -> {

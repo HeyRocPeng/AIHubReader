@@ -83,9 +83,22 @@ class ReaderModeTest {
             pageTitle = "",
             isEnglish = true
         )
+        assertTrue(buildReaderHtml(ReaderArticle("T", "", "<p>Hi</p>")).contains("line-height:1.5"))
+        assertTrue(LEAF_BLOCK_FILTER_JS.contains("querySelector"))
         assertTrue(sysEn.contains("English"))
         // 上下文与选区相同时不重复附带 Context
         assertFalse(userEn.contains("Context:"))
         assertTrue(userEn.contains("FlashAttention"))
+    }
+
+    @Test
+    fun `countRemainingTranslatableBlocks 忽略空白与已跳过过短块并统计失败块`() {
+        val texts = listOf("hello world", "   ", "123", "second block", "third block")
+        val results = listOf("你好世界", null, null, null, "第三块")
+        val skipped = setOf(2)
+        // 仅下标 3 未译出且非跳过
+        assertEquals(1, countRemainingTranslatableBlocks(texts, results, skipped))
+        // 全未译出（不含空白与 skipped）
+        assertEquals(3, countRemainingTranslatableBlocks(texts, null, skipped))
     }
 }
