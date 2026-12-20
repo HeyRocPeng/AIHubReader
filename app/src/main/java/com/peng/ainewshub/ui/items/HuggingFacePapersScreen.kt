@@ -11,12 +11,12 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.filled.Code
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -194,7 +194,7 @@ private fun PaperRow(
                 Text(
                     text = item.summary,
                     style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -258,22 +258,30 @@ private fun GithubCodeChip(onClick: () -> Unit) {
     val cs = MaterialTheme.colorScheme
     Row(
         modifier = Modifier
+            .heightIn(min = 32.dp)
             .clip(MaterialTheme.shapes.small)
-            .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = androidx.compose.material3.ripple(),
                 onClick = onClick
             )
-            .padding(horizontal = 6.dp, vertical = 2.dp),
+            .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            text = stringResource(R.string.items_view_code),
-            style = AppText.bodySmall,
-            color = cs.primary,
-            fontWeight = FontWeight.SemiBold,
-            maxLines = 1
-        )
+        Row(
+            modifier = Modifier
+                .clip(MaterialTheme.shapes.small)
+                .background(cs.primary.copy(alpha = AppAlpha.badgeOverlay))
+                .padding(horizontal = 8.dp, vertical = 3.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = stringResource(R.string.items_view_code),
+                style = AppText.caption,
+                color = cs.primary,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1
+            )
+        }
     }
 }

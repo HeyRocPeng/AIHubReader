@@ -2,14 +2,19 @@ package com.peng.ainewshub.ui.trends
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,35 +50,59 @@ internal fun TrendsArchiveContent(
     onSelectDate: (String) -> Unit,
     onRetry: () -> Unit
 ) {
-    when (val s = state) {
-        is UiState.Loading -> NewsCardSkeletonList(count = 6)
-        is UiState.Error -> ErrorState(
-            message = s.message,
-            title = stringResource(R.string.trends_archive_load_failed),
-            onRetry = onRetry
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 460.dp)
+    ) {
+        Text(
+            text = stringResource(R.string.trends_history_row),
+            style = com.peng.ainewshub.ui.theme.AppText.titleSection,
+            color = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.padding(horizontal = 20.dp, vertical = 10.dp)
         )
-        is UiState.Success -> {
-            if (s.data.isEmpty()) {
-                EmptyState(
-                    title = stringResource(R.string.trends_archive_empty_title),
-                    subtitle = stringResource(R.string.trends_archive_empty_subtitle),
+        when (val s = state) {
+            is UiState.Loading -> Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 48.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(24.dp),
+                    strokeWidth = 2.dp
                 )
-            } else {
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    itemsIndexed(
-                        items = s.data,
-                        key = { _, it -> it }
-                    ) { i, date ->
-                        TrendsArchiveRow(
-                            date = date,
-                            onClick = { onSelectDate(date) }
-                        )
-                        if (i != s.data.lastIndex) {
-                            com.peng.ainewshub.ui.components.HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+            }
+            is UiState.Error -> ErrorState(
+                message = s.message,
+                title = stringResource(R.string.trends_archive_load_failed),
+                onRetry = onRetry,
+                modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+            )
+            is UiState.Success -> {
+                if (s.data.isEmpty()) {
+                    EmptyState(
+                        title = stringResource(R.string.trends_archive_empty_title),
+                        subtitle = stringResource(R.string.trends_archive_empty_subtitle),
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 32.dp)
+                    )
+                } else {
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        itemsIndexed(
+                            items = s.data,
+                            key = { _, it -> it }
+                        ) { i, date ->
+                            TrendsArchiveRow(
+                                date = date,
+                                onClick = { onSelectDate(date) }
+                            )
+                            if (i != s.data.lastIndex) {
+                                com.peng.ainewshub.ui.components.HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                            }
                         }
                     }
                 }

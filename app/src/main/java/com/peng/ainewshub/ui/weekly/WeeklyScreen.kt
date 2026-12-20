@@ -194,7 +194,7 @@ fun WeeklyScreen(
                 label = "weekly-state"
             ) { s ->
                 when (s) {
-                    is UiState.Loading -> NewsCardSkeletonList(count = 6)
+                    is UiState.Loading -> com.peng.ainewshub.ui.components.EditorialFeedSkeleton()
                     is UiState.Error -> if (s.kind == ErrorKind.NoData) {
                         EmptyState(
                             title = stringResource(R.string.weekly_no_data_title),
@@ -230,7 +230,7 @@ fun WeeklyScreen(
                                         onOpenUrl = onOpenUrl
                                     )
                                 } else {
-                                    NewsCardSkeletonList(count = 6)
+                                    com.peng.ainewshub.ui.components.EditorialFeedSkeleton()
                                 }
                             }
                         }
@@ -472,6 +472,7 @@ private fun WeeklyIssueContent(
     val cs = MaterialTheme.colorScheme
     val readUrls = rememberReadUrls()
     val scope = rememberCoroutineScope()
+    val haptics = com.peng.ainewshub.ui.components.rememberHaptics()
 
     LazyColumn(
         state = listState,
@@ -481,13 +482,14 @@ private fun WeeklyIssueContent(
     ) {
         when (val s = digestState) {
             is UiState.Loading -> item(key = "weekly-skeleton", contentType = "skeleton") {
-                NewsCardSkeletonList(count = 6)
+                com.peng.ainewshub.ui.components.EditorialFeedSkeleton()
             }
             is UiState.Error -> if (s.kind == ErrorKind.NoData) {
                 item(key = "weekly-empty", contentType = "notice") {
                     EmptyState(
                         title = stringResource(R.string.weekly_no_data_title),
-                        subtitle = stringResource(R.string.weekly_no_data_subtitle)
+                        subtitle = stringResource(R.string.weekly_no_data_subtitle),
+                        modifier = Modifier.fillParentMaxSize()
                     )
                 }
             } else {
@@ -495,7 +497,8 @@ private fun WeeklyIssueContent(
                     ErrorState(
                         message = s.message,
                         title = stringResource(R.string.weekly_error_title),
-                        onRetry = onRetry
+                        onRetry = onRetry,
+                        modifier = Modifier.fillParentMaxSize()
                     )
                 }
             }
@@ -636,6 +639,7 @@ private fun WeeklyIssueContent(
                                         .clip(CircleShape)
                                         .border(1.dp, cs.outlineVariant, CircleShape)
                                         .clickable {
+                                            haptics.tick()
                                             val target = sectionStartIndices.getOrNull(idx) ?: return@clickable
                                             scope.launch { listState.animateScrollToItem(target) }
                                         }
@@ -757,7 +761,9 @@ private fun WeeklyIssueContent(
                                 item = item,
                                 isRead = item.url.isNotBlank() && item.url in readUrls,
                                 onClick = {
-                                    onOpenUrl(item.url, item.title, itemSource)
+                                    if (item.url.isNotBlank()) {
+                                        onOpenUrl(item.url, item.title, itemSource)
+                                    }
                                 },
                                 onLongClick = if (onQuickAction != null && item.url.isNotBlank()) {
                                     { onQuickAction(item.url, item.title, itemSource) }

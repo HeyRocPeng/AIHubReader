@@ -8,6 +8,7 @@ import com.peng.ainewshub.data.repo.OverviewRepository
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.i18n.localized
 import com.peng.ainewshub.ui.toUiError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -58,9 +59,12 @@ class OverviewArchiveViewModel(application: Application) : AndroidViewModel(appl
     /** 错误态重试(指定日期)。 */
     fun retryDigest(date: String) = loadDigestInternal(date)
 
+    private var digestJob: Job? = null
+
     private fun loadDigestInternal(date: String) {
+        digestJob?.cancel()
         _digest.value = UiState.Loading
-        viewModelScope.launch {
+        digestJob = viewModelScope.launch {
             _digest.value = overviewRepo.loadDigestOn(date).fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { it.toUiError(getApplication<Application>().localized()) }

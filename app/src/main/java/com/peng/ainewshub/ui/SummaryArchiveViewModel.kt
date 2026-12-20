@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.peng.ainewshub.data.repo.SourceSummary
 import com.peng.ainewshub.data.repo.SummaryRepository
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -54,23 +55,33 @@ class SummaryArchiveViewModel(application: Application) : AndroidViewModel(appli
      * 清空当前日期的分源状态 —— 单实例宿主(「过刊」页)切换日期前调用,
      * 使 [loadDate] 的幂等守卫放行新日期重新拉取(按日期隔离实例的详情页无需调用)。
      */
+    private var dateJob: Job? = null
+    private var activeDate: String? = null
+
     fun clearDate() {
+        dateJob?.cancel()
+        dateJob = null
+        activeDate = null
         _dateStates.value = emptyMap()
     }
 
     /** 并发拉取指定日期的全源摘要。每源独立失败,不互相拖累。 */
     fun loadDate(date: String) {
-        if (_dateStates.value.isNotEmpty()) return
+        if (activeDate == date && _dateStates.value.isNotEmpty()) return
+        dateJob?.cancel()
+        activeDate = date
         _dateStates.value =
             SummaryRepository.SOURCE_KEYS.associateWith { UiState.Loading as UiState<SourceSummary> }
-        viewModelScope.launch {
+        dateJob = viewModelScope.launch {
             SummaryRepository.SOURCE_KEYS.map { key ->
                 async {
                     val state: UiState<SourceSummary> = summaryRepo.summarizeOn(key, date).fold(
                         onSuccess = { UiState.Success(it) },
                         onFailure = { it.toUiError(getApplication<Application>().localized()) }
                     )
-                    _dateStates.value = _dateStates.value + (key to state)
+                    if (activeDate == date) {
+                        _dateStates.value = _dateStates.value + (key to state)
+                    }
                 }
             }.awaitAll()
         }
@@ -79,12 +90,15 @@ class SummaryArchiveViewModel(application: Application) : AndroidViewModel(appli
     /** 单源重试(指定日期)。 */
     fun retrySource(date: String, source: String) {
         viewModelScope.launch {
+            if (activeDate != date) return@launch
             _dateStates.value = _dateStates.value + (source to UiState.Loading as UiState<SourceSummary>)
             val state: UiState<SourceSummary> = summaryRepo.summarizeOn(source, date).fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { it.toUiError(getApplication<Application>().localized()) }
             )
-            _dateStates.value = _dateStates.value + (source to state)
+            if (activeDate == date) {
+                _dateStates.value = _dateStates.value + (source to state)
+            }
         }
     }
 }

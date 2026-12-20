@@ -129,6 +129,8 @@ class HackerNewsCommentsViewModel(application: Application) : AndroidViewModel(a
                     }
                     .onFailure {
                         node.childrenLoading = false
+                        // 重置展开态，避免用户点击「加载失败，点击重试」时首次点击只触发收起而非重试
+                        node.expanded = false
                         node.childrenError = it.toUiError(getApplication<Application>().localized()).message
                         emitFlattened()
                     }

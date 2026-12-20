@@ -64,6 +64,7 @@ import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.ShimmerBox
 import com.peng.ainewshub.ui.components.ShimmerHost
+import com.peng.ainewshub.ui.components.rememberHaptics
 import com.peng.ainewshub.ui.more.sourceMeta
 import com.peng.ainewshub.ui.summary.hasUnseenDigest
 import com.peng.ainewshub.ui.summary.renderItemLine
@@ -101,6 +102,7 @@ internal fun SourceDeckSwitcher(
     horizontalPadding: Dp = 18.dp
 ) {
     if (sourceKeys.isEmpty()) return
+    val haptics = rememberHaptics()
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val onQuickAction = LocalFeedQuickAction.current
@@ -159,7 +161,10 @@ internal fun SourceDeckSwitcher(
                         .clip(bookmarkShape)
                         .background(tabBgColor)
                         .border(1.dp, tabBorderColor, bookmarkShape)
-                        .clickable { selectedKey = key }
+                        .clickable {
+                            if (selectedKey != key) haptics.tick()
+                            selectedKey = key
+                        }
                         .padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Text(
@@ -338,7 +343,32 @@ internal fun SourceDeckSwitcher(
                                 HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             }
                         }
-                        if (items.isNotEmpty()) {
+                        if (items.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = horizontalPadding, vertical = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.common_empty),
+                                    style = AppText.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                if (showFullListAction) {
+                                    Text(
+                                        text = stringResource(R.string.today_source_view_all_plain) + " ›",
+                                        style = AppText.caption,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.primary,
+                                        modifier = Modifier
+                                            .clip(MaterialTheme.shapes.extraSmall)
+                                            .clickable { onOpenSheetOrSource(targetKey) }
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        } else {
                             HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             Row(
                                 modifier = Modifier
@@ -398,7 +428,32 @@ internal fun SourceDeckSwitcher(
                                 HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             }
                         }
-                        if (lines.isNotEmpty()) {
+                        if (lines.isEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = horizontalPadding, vertical = 20.dp),
+                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.common_empty),
+                                    style = AppText.bodySmall,
+                                    color = cs.onSurfaceVariant
+                                )
+                                if (showFullListAction) {
+                                    Text(
+                                        text = stringResource(R.string.today_source_view_all_plain) + " ›",
+                                        style = AppText.caption,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = cs.primary,
+                                        modifier = Modifier
+                                            .clip(MaterialTheme.shapes.extraSmall)
+                                            .clickable { onOpenSheetOrSource(targetKey) }
+                                            .padding(vertical = 4.dp)
+                                    )
+                                }
+                            }
+                        } else {
                             HairlineDivider(startIndent = horizontalPadding, endIndent = horizontalPadding)
                             Row(
                                 modifier = Modifier
@@ -465,6 +520,7 @@ internal fun SourceListSheet(
     onOpenFullList: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
+    val haptics = rememberHaptics()
     val cs = MaterialTheme.colorScheme
     AppBottomSheet(
         onDismissRequest = onDismiss,
@@ -511,6 +567,7 @@ internal fun SourceListSheet(
             val accent = sourceAccentOf(source)
             when (content) {
                 is SummaryContent.Structured -> content.items.forEachIndexed { i, item ->
+                    if (i > 0) HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
                     SourceSummaryItemRow(
                         index = i,
                         item = item,
@@ -528,6 +585,7 @@ internal fun SourceListSheet(
                 is SummaryContent.Plain -> content.text.lines()
                     .filter { it.isNotBlank() }
                     .forEachIndexed { i, line ->
+                        if (i > 0) HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
                         SourcePlainLineRow(index = i, line = line, accent = accent)
                     }
                 is SummaryContent.Unavailable -> Unit
@@ -551,6 +609,7 @@ internal fun SourceSummaryItemRow(
     modifier: Modifier = Modifier,
     onLongClick: (() -> Unit)? = null
 ) {
+    val haptics = rememberHaptics()
     val cs = MaterialTheme.colorScheme
     val bodySmall = AppText.bodySmall
     val line = remember(item.title, item.desc, isRead, bodySmall, cs.onSurfaceVariant) {
@@ -571,7 +630,7 @@ internal fun SourceSummaryItemRow(
                     Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick)
                 } else Modifier
             )
-            .padding(horizontal = 18.dp, vertical = 6.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Text(
             text = "%02d".format(index + 1),
@@ -602,7 +661,7 @@ internal fun SourcePlainLineRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 6.dp)
+            .padding(horizontal = 18.dp, vertical = 12.dp)
     ) {
         Text(
             text = "%02d".format(index + 1),

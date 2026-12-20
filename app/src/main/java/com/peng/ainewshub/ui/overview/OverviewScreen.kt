@@ -483,7 +483,7 @@ private fun BreakingLeadRow(
             Text(
                 text = bodyText,
                 style = AppText.bodySmall,
-                color = cs.onSurfaceVariant,
+                color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis
             )

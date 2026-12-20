@@ -192,7 +192,7 @@ private fun TrendingRow(
                     Text(
                         text = repo.description,
                         style = AppText.bodySmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -225,7 +225,8 @@ private fun TrendingRow(
                 if (repo.language.isNotBlank()) {
                     LanguageTag(
                         language = repo.language,
-                        colorHex = repo.languageColor
+                        colorHex = repo.languageColor,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                 }
                 // 总 stars
@@ -253,13 +254,13 @@ private fun TrendingRow(
 
 /** 语言标签:语言色点 + 语言名。色点 hex 缺失时回退到 outline 中性色。 */
 @Composable
-private fun LanguageTag(language: String, colorHex: String) {
+private fun LanguageTag(language: String, colorHex: String, modifier: Modifier = Modifier) {
     val cs = MaterialTheme.colorScheme
     val dotColor = remember(colorHex) {
         runCatching { Color(android.graphics.Color.parseColor(colorHex)) }
             .getOrNull() ?: cs.outline
     }
-    Row(verticalAlignment = Alignment.CenterVertically) {
+    Row(modifier = modifier, verticalAlignment = Alignment.CenterVertically) {
         Box(
             modifier = Modifier
                 .size(10.dp)

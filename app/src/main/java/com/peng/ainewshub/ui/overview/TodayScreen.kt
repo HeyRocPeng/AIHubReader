@@ -49,6 +49,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -82,6 +83,8 @@ import com.peng.ainewshub.ui.anim.sharedSearchIcon
 import com.peng.ainewshub.ui.components.BrandWordmark
 import com.peng.ainewshub.ui.components.FloatingBlock
 import com.peng.ainewshub.ui.components.FloatingBlockCell
+import com.peng.ainewshub.ui.components.EditorialLeadSkeleton
+import com.peng.ainewshub.ui.components.FocusRowSkeleton
 import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.SectionHeader
@@ -331,14 +334,42 @@ private fun TodayMasthead(
                 }
             }
             Spacer(Modifier.width(2.dp))
-            // 稍后读与更多改为无框轻量图标按钮,常态减少工具栏容器感
+            // 稍后读与更多改为无框轻量图标按钮,保持 42dp 舒适触控区与 0.92f 弹性按压反馈
             Row(verticalAlignment = Alignment.CenterVertically) {
+                val readLaterInteraction = remember { MutableInteractionSource() }
+                val readLaterPressed by readLaterInteraction.collectIsPressedAsState()
+                val readLaterScale by animateFloatAsState(
+                    targetValue = if (readLaterPressed) 0.92f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Motion.SPRING_POP_DAMPING,
+                        stiffness = Motion.SPRING_STIFFNESS
+                    ),
+                    label = "today_read_later_scale"
+                )
+                val moreInteraction = remember { MutableInteractionSource() }
+                val morePressed by moreInteraction.collectIsPressedAsState()
+                val moreScale by animateFloatAsState(
+                    targetValue = if (morePressed) 0.92f else 1f,
+                    animationSpec = spring(
+                        dampingRatio = Motion.SPRING_POP_DAMPING,
+                        stiffness = Motion.SPRING_STIFFNESS
+                    ),
+                    label = "today_more_scale"
+                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp, 40.dp)
+                        .size(42.dp, 44.dp)
+                        .graphicsLayer {
+                            scaleX = readLaterScale
+                            scaleY = readLaterScale
+                        }
                         .clip(CircleShape)
-                        .clickable(onClick = onOpenReadLater)
+                        .clickable(
+                            interactionSource = readLaterInteraction,
+                            indication = null,
+                            onClick = onOpenReadLater
+                        )
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.Schedule,
@@ -350,7 +381,7 @@ private fun TodayMasthead(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
-                                .padding(top = 8.dp, end = 7.dp)
+                                .padding(top = 10.dp, end = 9.dp)
                                 .size(6.dp)
                                 .clip(CircleShape)
                                 .background(cs.primary)
@@ -360,9 +391,17 @@ private fun TodayMasthead(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp, 40.dp)
+                        .size(42.dp, 44.dp)
+                        .graphicsLayer {
+                            scaleX = moreScale
+                            scaleY = moreScale
+                        }
                         .clip(CircleShape)
-                        .clickable(onClick = onOpenMore)
+                        .clickable(
+                            interactionSource = moreInteraction,
+                            indication = null,
+                            onClick = onOpenMore
+                        )
                 ) {
                     Icon(
                         imageVector = Icons.Outlined.GridView,
@@ -416,11 +455,11 @@ private fun TodayContent(
         }
     }
     var seenTopKeys by remember { mutableStateOf(setOf<String>()) }
-    val freshTopKeys = remember(topKeys) {
-        val known = seenTopKeys
-        val fresh = if (known.isEmpty()) emptySet() else topKeys.toSet() - known
-        seenTopKeys = topKeys.toSet()
-        fresh
+    val freshTopKeys = remember(topKeys, seenTopKeys) {
+        if (seenTopKeys.isEmpty()) emptySet() else topKeys.toSet() - seenTopKeys
+    }
+    LaunchedEffect(topKeys) {
+        if (topKeys.isNotEmpty()) seenTopKeys = topKeys.toSet()
     }
 
     LazyColumn(
@@ -696,82 +735,3 @@ private val TODAY_SECTION_HEADER_PADDING = PaddingValues(
 
 /** 回顶按钮出现阈值:滚过综述与头版区域后显示。 */
 private const val SHOW_BACK_TO_TOP_FROM_INDEX = 3
-
-/** 与方案 A(左红线仅贴合正文)同构的综述骨架。 */
-@Composable
-private fun EditorialLeadSkeleton() {
-    val cs = MaterialTheme.colorScheme
-    ShimmerHost {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = TODAY_HORIZONTAL_PADDING, end = TODAY_HORIZONTAL_PADDING, top = 18.dp, bottom = 20.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                ShimmerBox(modifier = Modifier.size(84.dp, 10.dp), cornerRadius = 4.dp)
-                ShimmerBox(modifier = Modifier.size(56.dp, 10.dp), cornerRadius = 4.dp)
-            }
-            Spacer(Modifier.height(9.dp))
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Min)
-            ) {
-                Box(
-                    modifier = Modifier
-                        .width(2.dp)
-                        .fillMaxHeight()
-                        .background(cs.outlineVariant)
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.96f).height(13.dp))
-                    Spacer(Modifier.height(7.dp))
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(13.dp))
-                    Spacer(Modifier.height(7.dp))
-                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.62f).height(13.dp))
-                }
-            }
-        }
-    }
-}
-
-/** 与无框纸面流 [TopEntryRow] 同构的骨架行:眉行占位 + 2 行标题 + 2 行短评。 */
-@Composable
-private fun FocusRowSkeleton(showTopDivider: Boolean) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        if (showTopDivider) {
-            HairlineDivider(
-                startIndent = TODAY_HORIZONTAL_PADDING,
-                endIndent = TODAY_HORIZONTAL_PADDING
-            )
-        }
-        ShimmerHost {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = TODAY_HORIZONTAL_PADDING, vertical = 17.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    ShimmerBox(modifier = Modifier.size(116.dp, 10.dp), cornerRadius = 4.dp)
-                    ShimmerBox(modifier = Modifier.size(72.dp, 10.dp), cornerRadius = 4.dp)
-                }
-                Spacer(Modifier.height(8.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.94f).height(15.dp))
-                Spacer(Modifier.height(6.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.68f).height(15.dp))
-                Spacer(Modifier.height(8.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(11.dp))
-                Spacer(Modifier.height(5.dp))
-                ShimmerBox(modifier = Modifier.fillMaxWidth(0.74f).height(11.dp))
-            }
-        }
-    }
-}

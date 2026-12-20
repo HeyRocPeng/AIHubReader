@@ -67,6 +67,7 @@ class OverviewViewModel(application: Application) : AndroidViewModel(application
 
     /** 防重复守卫:任一加载(自动/强刷)进行中即拒绝新请求,不驱动 UI。 */
     private var inFlight = false
+    private var refreshIndicatorActive = false
 
     init {
         load()
@@ -81,12 +82,18 @@ class OverviewViewModel(application: Application) : AndroidViewModel(application
     private fun run(force: Boolean) {
         // 撞上在途加载早退;用户下拉(onRefresh 已消费)仍亮指示器,随在途加载一并收起
         if (inFlight) {
-            if (force) _isRefreshing.value = true
+            if (force) {
+                refreshIndicatorActive = true
+                _isRefreshing.value = true
+            }
             return
         }
         inFlight = true
         // 指示器只跟用户主动强刷,冷启动/重试等自动加载不转圈
-        if (force) _isRefreshing.value = true
+        if (force) {
+            refreshIndicatorActive = true
+            _isRefreshing.value = true
+        }
         // 已有内容时保留展示,后台重读;否则进 Loading
         if (_state.value !is OverviewState.Success) _state.value = OverviewState.Loading
         // 强刷前的批次指纹:Success 保留旧内容,天然提供「刷新前」参照
@@ -109,22 +116,29 @@ class OverviewViewModel(application: Application) : AndroidViewModel(application
                     onFailure = { e ->
                         Log.w("UiError", "总览加载失败: ${e.message ?: "(no message)"}", e)
                         val localized = getApplication<Application>().localized()
-                        _state.value = when (e) {
-                            is AppException.NoData -> OverviewState.NoData
-                            is AppException.Network -> OverviewState.Error(localized.getString(R.string.error_network))
-                            is AppException.ServerError -> OverviewState.Error(localized.getString(R.string.overview_error_parse))
-                            is AppException.RateLimited -> OverviewState.Error(localized.getString(R.string.error_rate_limited))
-                            else -> OverviewState.Error(localized.getString(R.string.overview_error_load_failed))
+                        val msg = when (e) {
+                            is AppException.NoData -> localized.getString(R.string.overview_error_load_failed)
+                            is AppException.Network -> localized.getString(R.string.error_network)
+                            is AppException.ServerError -> localized.getString(R.string.overview_error_parse)
+                            is AppException.RateLimited -> localized.getString(R.string.error_rate_limited)
+                            else -> localized.getString(R.string.overview_error_load_failed)
+                        }
+                        if (_state.value is OverviewState.Success) {
+                            com.peng.ainewshub.ui.UiToasts.show(msg)
+                        } else {
+                            _state.value = if (e is AppException.NoData) {
+                                OverviewState.NoData
+                            } else {
+                                OverviewState.Error(msg)
+                            }
                         }
                     }
                 )
             } finally {
                 // finally 复位:非预期异常(JSON OOM 等)也不能让刷新态永久卡 true。
-                // 复位前保证最小转一档(仅强刷):命中 force 去重窗口时刷新会瞬间完成,
-                // isRefreshing 同帧 true→false 会让 PullToRefreshBox 指示器卡在展示态不收起;
-                // 自动加载无指示器要收,无需等满。复位无条件执行:早退分支为跟随在途
-                // 加载而点亮的指示器也由这里收掉
-                if (force) ensureMinRefreshSpin(startedAt)
+                // 复位前保证最小转一档(若拉起或搭车点亮了指示器)。
+                if (refreshIndicatorActive) ensureMinRefreshSpin(startedAt)
+                refreshIndicatorActive = false
                 inFlight = false
                 _isRefreshing.value = false
             }

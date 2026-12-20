@@ -8,6 +8,7 @@ import com.peng.ainewshub.data.repo.WeeklyRepository
 import com.peng.ainewshub.ui.UiState
 import com.peng.ainewshub.ui.i18n.localized
 import com.peng.ainewshub.ui.toUiError
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -50,13 +51,20 @@ class WeeklyViewModel(application: Application) : AndroidViewModel(application) 
      *
      * @param force true 绕过 weekly.json 2 分钟缓存(今天页下拉刷新联动)
      */
+    private var issueJob: Job? = null
+
     fun loadLatest(force: Boolean = false) {
-        if (!force && _latest.value is UiState.Success) return
-        _latest.value = UiState.Loading
+        val hadSuccess = _latest.value is UiState.Success
+        if (!force && hadSuccess) return
+        if (!hadSuccess) _latest.value = UiState.Loading
         viewModelScope.launch {
-            _latest.value = repo.loadLatest(force).fold(
-                onSuccess = { UiState.Success(it) },
-                onFailure = { it.toUiError(getApplication<Application>().localized()) }
+            repo.loadLatest(force).fold(
+                onSuccess = { _latest.value = UiState.Success(it) },
+                onFailure = {
+                    if (!hadSuccess) {
+                        _latest.value = it.toUiError(getApplication<Application>().localized())
+                    }
+                }
             )
         }
     }
@@ -83,9 +91,10 @@ class WeeklyViewModel(application: Application) : AndroidViewModel(application) 
     fun retryIssue(week: String) = loadIssueInternal(week)
 
     private fun loadIssueInternal(week: String) {
+        issueJob?.cancel()
         currentWeek = week
         _digest.value = UiState.Loading
-        viewModelScope.launch {
+        issueJob = viewModelScope.launch {
             _digest.value = repo.loadIssue(week).fold(
                 onSuccess = { UiState.Success(it) },
                 onFailure = { it.toUiError(getApplication<Application>().localized()) }

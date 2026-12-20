@@ -2,6 +2,7 @@ package com.peng.ainewshub.ui.nav
 
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.res.stringResource
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -12,6 +13,7 @@ import com.peng.ainewshub.data.prefs.AiUsageStore
 import com.peng.ainewshub.data.repo.ArticleExcerptRepository
 import com.peng.ainewshub.data.repo.ArticleSnapshotRepository
 import com.peng.ainewshub.data.repo.ArticleSummaryRepository
+import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.repo.BrowseHistoryRepository
 import com.peng.ainewshub.data.repo.FavoritesRepository
 import com.peng.ainewshub.data.repo.ReadLaterRepository
@@ -304,6 +306,7 @@ internal fun PageView(
         Page.Favorites -> FavoritesScreen(
             repo = env.favoritesRepo,
             snapshotRepo = env.articleSnapshotRepo,
+            summaryRepo = env.articleSummaryRepo,
             onBack = onBack,
             onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
             listState = rememberLazyListState()
@@ -333,11 +336,16 @@ internal fun PageView(
         )
         // 过刊页:刊期条选一天,同页渲染「那天的日报」(综述 Hero + Top10 +
         // 分源摘要区块,与今天页同构);原三段式 hub 已废弃。热词历史入口在热词页。
-        Page.HistoryHub -> HistoryHubScreen(
-            onBack = onBack,
-            onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
-            listState = rememberLazyListState()
-        )
+        Page.HistoryHub -> {
+            val sourceOrder by env.settingsStore.sourceOrderFlow
+                .collectAsStateWithLifecycle(initialValue = SummaryRepository.SOURCE_KEYS)
+            HistoryHubScreen(
+                sourceOrder = sourceOrder,
+                onBack = onBack,
+                onOpenUrl = { url, title, source -> onOpenUrl(url, title, source) },
+                listState = rememberLazyListState()
+            )
+        }
         // 历史热词指定日期:当日热词榜页(复用趋势内容渲染)。
         // 纯归档语义;二级页无下拉刷新;入口 = 热词页「历史热词」弹层。
         is Page.TrendsDate -> TrendsDateScreen(

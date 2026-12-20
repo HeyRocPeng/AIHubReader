@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -117,7 +116,11 @@ fun RundownAiScreen(
                 // 已读 = 打开过的文章 URL 命中浏览历史
                 isRead = article.url in readUrls
             )
-            RowDividerIfNeeded(index, articles.size, startIndent = 106.dp)
+            RowDividerIfNeeded(
+                index,
+                articles.size,
+                startIndent = if (article.coverUrl.isNotBlank()) 106.dp else 54.dp
+            )
         }
     }
 }
@@ -206,7 +209,7 @@ private fun ArticleRow(
                 Text(
                     text = item.subtitle,
                     style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -227,7 +230,7 @@ private fun ArticleRow(
                 ) {
                     Text(
                         text = item.authors,
-                        style = AppText.bodySmall,
+                        style = AppText.caption,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

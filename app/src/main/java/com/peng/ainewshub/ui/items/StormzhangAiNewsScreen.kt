@@ -35,7 +35,6 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.model.StormzhangAiNews
 import com.peng.ainewshub.ui.StormzhangAiNewsViewModel
 import com.peng.ainewshub.ui.UiState
-import com.peng.ainewshub.ui.components.ListUpdateTimeHeader
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.SourceListScaffold
@@ -93,8 +92,9 @@ fun StormzhangAiNewsScreen(
             if (pageDate.isNotBlank()) {
                 Text(
                     text = pageDate,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = AppText.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(end = 14.dp)
                 )
             }
         }

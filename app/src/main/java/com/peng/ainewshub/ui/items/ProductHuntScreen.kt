@@ -127,7 +127,11 @@ fun ProductHuntScreen(
                 // 已读 = 打开过的产品页链接(url 空则回退 website)命中浏览历史
                 isRead = product.targetUrl in readUrls
             )
-            RowDividerIfNeeded(index, products.size, startIndent = 106.dp)
+            RowDividerIfNeeded(
+                index,
+                products.size,
+                startIndent = if (product.thumbnailUrl.isNotBlank()) 106.dp else 54.dp
+            )
         }
     }
 }
@@ -216,7 +220,7 @@ private fun ProductRow(
                 Text(
                     text = item.tagline,
                     style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

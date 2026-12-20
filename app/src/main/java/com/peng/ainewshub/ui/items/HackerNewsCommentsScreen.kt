@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,7 +25,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.CloseFullscreen
 import androidx.compose.material.icons.outlined.OpenInFull
 import androidx.compose.material.icons.rounded.Close
@@ -45,7 +46,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.UriHandler
 import androidx.compose.ui.text.AnnotatedString
@@ -209,7 +209,11 @@ fun HackerNewsCommentsScreen(
                         NewsCardSkeletonList(count = 6, modifier = Modifier.fillMaxSize())
                     }
                     is UiState.Error -> item(key = "error") {
-                        ErrorState(message = s.message, onRetry = { vm.retry(story) })
+                        ErrorState(
+                            message = s.message,
+                            onRetry = { vm.retry(story) },
+                            modifier = Modifier.fillParentMaxSize()
+                        )
                     }
                     is UiState.Success -> {
                         if (s.data.isEmpty()) {
@@ -217,6 +221,7 @@ fun HackerNewsCommentsScreen(
                                 EmptyState(
                                     title = stringResource(R.string.hn_comments_empty_title),
                                     subtitle = stringResource(R.string.hn_comments_empty_subtitle),
+                                    modifier = Modifier.fillParentMaxSize()
                                 )
                             }
                         } else {
@@ -359,10 +364,10 @@ private fun LinkRow(
             )
         }
         Icon(
-            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+            imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
             contentDescription = stringResource(R.string.items_open),
             tint = cs.onSurfaceVariant,
-            modifier = Modifier.size(16.dp).rotate(180f)
+            modifier = Modifier.size(16.dp)
         )
     }
 }
@@ -401,8 +406,8 @@ private fun CommentRow(
             // 避免点正文链接时误触展开/折叠。
             .padding(start = 18.dp, end = 18.dp, top = 12.dp, bottom = 4.dp)
     ) {
-        // 层级竖线:每层一道通高细竖线 + 间隙,长评论下也能清晰辨识归属层级
-        repeat(flat.depth) {
+        // 层级竖线:每层一道通高细竖线 + 间隙,最多缩进 5 层避免深层评论被挤成窄列
+        repeat(flat.depth.coerceAtMost(5)) {
             Box(
                 modifier = Modifier
                     .padding(end = 10.dp)
@@ -542,7 +547,7 @@ private fun ColumnScope.RepliesToggleButton(
         // 右对齐(贴近正文右侧)+ 收紧高度,减少与正文间的视觉空白
         modifier = Modifier
             .align(Alignment.End)
-            .height(28.dp)
+            .heightIn(min = 36.dp)
     ) {
         // 加载中:小转圈(功能性状态反馈,保留);其余态仅靠文字「查看/收起」区分
         if (loading) {

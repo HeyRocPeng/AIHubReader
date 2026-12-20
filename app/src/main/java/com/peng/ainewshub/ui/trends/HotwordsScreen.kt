@@ -34,7 +34,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.peng.ainewshub.R
-import com.peng.ainewshub.ui.SectionNotice
+import com.peng.ainewshub.ui.EmptyState
+import com.peng.ainewshub.ui.ErrorState
 import com.peng.ainewshub.ui.anim.contentRevealTransition
 import com.peng.ainewshub.ui.components.AppClickableCard
 import com.peng.ainewshub.ui.components.AppTopBar
@@ -103,17 +104,16 @@ fun HotwordsScreen(
             ) { s ->
                 when (s) {
                     is TrendsState.Loading -> RankRowSkeletonList(count = 5)
-                    is TrendsState.NoData -> SectionNotice(
+                    is TrendsState.NoData -> EmptyState(
                         title = stringResource(R.string.trends_no_data_title),
-                        message = stringResource(R.string.trends_no_data_subtitle),
+                        subtitle = stringResource(R.string.trends_no_data_subtitle),
                         actionLabel = stringResource(R.string.common_retry),
                         onAction = { trendsVm.load() }
                     )
-                    is TrendsState.Error -> SectionNotice(
-                        title = stringResource(R.string.trends_load_failed),
+                    is TrendsState.Error -> ErrorState(
                         message = s.message,
-                        actionLabel = stringResource(R.string.common_retry),
-                        onAction = { trendsVm.load() }
+                        title = stringResource(R.string.trends_load_failed),
+                        onRetry = { trendsVm.load() }
                     )
                     is TrendsState.Success -> TrendsContent(
                         digest = s.digest,

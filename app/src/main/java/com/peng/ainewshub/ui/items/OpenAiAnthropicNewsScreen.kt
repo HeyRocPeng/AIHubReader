@@ -187,7 +187,7 @@ private fun ArticleRow(
                 Text(
                     text = item.summary,
                     style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -211,27 +211,31 @@ private fun ArticleRow(
                 if (item.category.isNotBlank()) {
                     Text(
                         text = item.category,
-                        style = AppText.bodySmall,
+                        style = AppText.caption,
+                        color = cs.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                }
+                val datePart = item.publishedAt.take(10)
+                if (datePart.isNotBlank()) {
+                    if (item.vendor.isNotBlank() || item.category.isNotBlank()) {
+                        Text(
+                            text = "·",
+                            style = AppText.caption,
+                            color = cs.onSurfaceVariant
+                        )
+                    }
+                    Text(
+                        // publishedAt 格式不一(OpenAI 带 T..Z,Anthropic 仅日期),统一取前 10 位 yyyy-MM-dd
+                        text = datePart,
+                        style = AppText.caption,
                         color = cs.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-                if (item.vendor.isNotBlank() || item.category.isNotBlank()) {
-                    Text(
-                        text = "·",
-                        style = AppText.bodySmall,
-                        color = cs.onSurfaceVariant
-                    )
-                }
-                Text(
-                    // publishedAt 格式不一(OpenAI 带 T..Z,Anthropic 仅日期),统一取前 10 位 yyyy-MM-dd
-                    text = item.publishedAt.take(10),
-                    style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
             }
         }
     }

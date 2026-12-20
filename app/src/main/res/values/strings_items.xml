@@ -212,4 +212,5 @@
     <plurals name="excerpts_clear_dialog_message">
         <item quantity="other">将删除全部 %1$d 条摘录与想法，此操作不可撤销。</item>
     </plurals>
+    <string name="local_search_min_chars_hint">至少输入 2 个字符</string>
 </resources>

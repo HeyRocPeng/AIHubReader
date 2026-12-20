@@ -57,6 +57,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -157,7 +161,8 @@ fun LocalSearchScreen(
     }
 
     val query by vm.activeQuery.collectAsStateWithLifecycle()
-    val results by vm.results.collectAsStateWithLifecycle()
+    val uiState by vm.uiState.collectAsStateWithLifecycle()
+    val results = uiState.results
 
     // 单层类目筛选（查询词变化时自动复位）
     var selectedScopeName by rememberSaveable(query) { mutableStateOf(LocalSearchScope.ALL.name) }
@@ -307,7 +312,12 @@ fun LocalSearchScreen(
     // 仅「用户明确提交搜索」时记录（键盘搜索键 / 点历史或热词 chip），防抖自动查询不入库
     fun submitSearch(term: String) {
         val t = term.trim()
-        if (t.length < LocalSearchRepository.MIN_QUERY_LENGTH) return
+        if (t.length < LocalSearchRepository.MIN_QUERY_LENGTH) {
+            if (t.isNotEmpty()) {
+                UiToasts.show(context.getString(R.string.local_search_min_chars_hint))
+            }
+            return
+        }
         text = t
         vm.submitQueryImmediate(t)
         keyboardController?.hide()
@@ -377,8 +387,8 @@ fun LocalSearchScreen(
                         onClearHistory = { showClearHistoryDialog = true }
                     )
                 }
-                // 防抖 150ms 过渡期不误闪「暂无匹配」
-                !queryReady -> {
+                // 防抖 150ms 或新查询检索过渡期不误闪「暂无匹配」
+                !queryReady || uiState.settledQuery != query -> {
                     Spacer(Modifier.fillMaxSize())
                 }
                 results.isEmpty -> EmptyState(
@@ -653,7 +663,6 @@ private fun ScopeFilterBar(
     scopes: List<Pair<LocalSearchScope, Int>>,
     onSelect: (LocalSearchScope) -> Unit
 ) {
-    val cs = MaterialTheme.colorScheme
     LazyRow(
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -1015,12 +1024,17 @@ private fun LocalSearchTopBar(
                         .focusRequester(focusRequester)
                 )
                 if (text.isNotEmpty()) {
+                    val clearDesc = stringResource(R.string.common_clear)
                     Spacer(Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .fillMaxHeight()
                             .aspectRatio(1f)
                             .clip(CircleShape)
+                            .semantics {
+                                contentDescription = clearDesc
+                                role = Role.Button
+                            }
                             .clickable(
                                 interactionSource = remember { MutableInteractionSource() },
                                 indication = androidx.compose.material3.ripple(),

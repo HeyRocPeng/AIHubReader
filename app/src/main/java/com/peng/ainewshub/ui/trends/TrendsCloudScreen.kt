@@ -136,10 +136,19 @@ fun TrendsCloudScreen(
                         title = stringResource(R.string.trends_cloud_load_failed)
                     )
                 }
-                is UiState.Success -> TrendsCloudContent(
-                    digest = s.data,
-                    onWordTap = onOpenLocalSearch
-                )
+                is UiState.Success -> if (s.data.words.isEmpty()) {
+                    EmptyState(
+                        title = stringResource(R.string.trends_cloud_no_data_title),
+                        subtitle = stringResource(R.string.trends_cloud_no_data_subtitle),
+                        actionLabel = stringResource(R.string.common_retry),
+                        onAction = { vm.retry() }
+                    )
+                } else {
+                    TrendsCloudContent(
+                        digest = s.data,
+                        onWordTap = onOpenLocalSearch
+                    )
+                }
             }
         }
     }
@@ -402,21 +411,24 @@ private fun WordCloudCanvas(
         }
         val count = placed.size.coerceAtLeast(1)
 
+        val hitSlopPx = with(density) { 8.dp.toPx() }
         Canvas(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(placed) {
+                .pointerInput(placed, hitSlopPx) {
                     detectTapGestures(
                         onPress = { pos ->
-                            hitSpiralWord(placed, pos)?.let { hit ->
+                            hitSpiralWord(placed, pos, hitSlopPx)?.let { hit ->
                                 pressedTerm = hit
-                                haptics.tick()
                             }
                             tryAwaitRelease()
                             pressedTerm = null
                         },
                         onTap = { pos ->
-                            hitSpiralWord(placed, pos)?.let(onWordTap)
+                            hitSpiralWord(placed, pos, hitSlopPx)?.let { hit ->
+                                haptics.tick()
+                                onWordTap(hit)
+                            }
                         }
                     )
                 }
@@ -480,12 +492,12 @@ private fun WordCloudCanvas(
     }
 }
 
-/** 螺旋模式命中判定:竖排词绕词心转了 90°,可视 AABB 宽高交换。 */
-private fun hitSpiralWord(placed: List<PlacedCloudWord>, pos: Offset): String? =
+/** 螺旋模式命中判定:竖排词绕词心转了 90°,可视 AABB 宽高交换，并外扩 [hitSlopPx] 提升小词点中率。 */
+private fun hitSpiralWord(placed: List<PlacedCloudWord>, pos: Offset, hitSlopPx: Float = 0f): String? =
     placed.firstOrNull { word ->
         val vertical = word.rotationDeg != 0f
-        val halfW = (if (vertical) word.layout.size.height else word.layout.size.width) / 2f
-        val halfH = (if (vertical) word.layout.size.width else word.layout.size.height) / 2f
+        val halfW = (if (vertical) word.layout.size.height else word.layout.size.width) / 2f + hitSlopPx
+        val halfH = (if (vertical) word.layout.size.width else word.layout.size.height) / 2f + hitSlopPx
         abs(pos.x - word.center.x) <= halfW && abs(pos.y - word.center.y) <= halfH
     }?.term
 

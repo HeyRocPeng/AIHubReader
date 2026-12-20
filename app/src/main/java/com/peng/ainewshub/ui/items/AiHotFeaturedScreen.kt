@@ -120,7 +120,7 @@ private fun AiHotFeaturedRow(
                     Text(
                         text = item.summary,
                         style = AppText.bodySmall,
-                        color = cs.onSurfaceVariant,
+                        color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                         maxLines = 3,
                         overflow = TextOverflow.Ellipsis
                     )

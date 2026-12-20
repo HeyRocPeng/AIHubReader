@@ -78,10 +78,19 @@ fun <T> SourceListScaffold(
             ) { s ->
                 when (s) {
                     is UiState.Loading -> RankRowSkeletonList(count = 8)
-                    is UiState.Error -> ErrorState(
-                        message = s.message,
-                        onRetry = onForceRefresh
-                    )
+                    is UiState.Error -> if (s.kind == com.peng.ainewshub.ui.ErrorKind.NoData) {
+                        EmptyState(
+                            title = stringResource(R.string.common_empty),
+                            subtitle = stringResource(R.string.common_refresh_hint),
+                            actionLabel = stringResource(R.string.common_refresh_once),
+                            onAction = onForceRefresh
+                        )
+                    } else {
+                        ErrorState(
+                            message = s.message,
+                            onRetry = onForceRefresh
+                        )
+                    }
                     is UiState.Success -> {
                         val items = s.data
                         if (items.isEmpty()) {

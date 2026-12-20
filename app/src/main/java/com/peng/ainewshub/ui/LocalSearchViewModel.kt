@@ -20,6 +20,14 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
+ * 本地统一搜索结果快照：携带对应结果所服务的 [settledQuery]，避免查询切换瞬间误闪空态。
+ */
+data class LocalSearchUiState(
+    val settledQuery: String = "",
+    val results: LocalSearchResults = LocalSearchResults()
+)
+
+/**
  * 本地统一搜索 ViewModel —— 管理查询防抖、5 类数据源联合检索与摘录弹层就地编辑/删除。
  */
 @OptIn(FlowPreview::class, ExperimentalCoroutinesApi::class)
@@ -51,13 +59,15 @@ class LocalSearchViewModel(
             initialValue = initialTrimmed
         )
 
-    /** 统一本地检索结果流（收藏 / 稍后读 / 摘录 / AI 总结 / 资讯归档）。 */
-    val results: StateFlow<LocalSearchResults> = activeQuery
-        .flatMapLatest { q -> searchRepo.search(q) }
+    /** 统一本地检索结果流（收藏 / 稍后读 / 摘录 / AI 总结 / 资讯归档），附带已落位的查询词。 */
+    val uiState: StateFlow<LocalSearchUiState> = activeQuery
+        .flatMapLatest { q ->
+            searchRepo.search(q).map { LocalSearchUiState(settledQuery = q, results = it) }
+        }
         .stateIn(
             scope = viewModelScope,
             started = SharingStarted.WhileSubscribed(5_000),
-            initialValue = LocalSearchResults()
+            initialValue = LocalSearchUiState()
         )
 
     /** 用户输入变化（走 150ms 防抖；若不足最小字数则 0ms 立即清空）。 */

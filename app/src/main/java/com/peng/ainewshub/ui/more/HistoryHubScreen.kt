@@ -110,7 +110,8 @@ import java.util.Locale
 fun HistoryHubScreen(
     onBack: () -> Unit,
     onOpenUrl: (url: String, title: String, source: String) -> Unit,
-    listState: LazyListState
+    listState: LazyListState,
+    sourceOrder: List<String> = SummaryRepository.SOURCE_KEYS
 ) {
     // 日期索引(页面级,一次拉取)
     val listVm: OverviewArchiveViewModel = viewModel()
@@ -195,42 +196,50 @@ fun HistoryHubScreen(
                 .fillMaxSize()
                 .padding(padding)
         ) {
-            when (val s = datesState) {
-                is UiState.Loading -> NewsCardSkeletonList(count = 6)
-                is UiState.Error -> ErrorState(
-                    message = s.message,
-                    title = stringResource(R.string.overview_archive_load_failed),
-                    onRetry = { listVm.loadDates() }
-                )
-                is UiState.Success -> {
-                    if (dates.isEmpty()) {
-                        EmptyState(
-                            title = stringResource(R.string.overview_archive_empty_title),
-                            subtitle = stringResource(R.string.overview_archive_empty_subtitle)
-                        )
-                    } else {
-                        // 日期翻页器:禁用外层横向手势(userScrollEnabled = false),避免与内层
-                        // 「分源速览」横向 LazyRow 抢手势冲突;统一由顶栏日历弹层切刊
-                        HorizontalPager(
-                            state = pagerState,
-                            userScrollEnabled = false,
-                            modifier = Modifier.fillMaxSize()
-                        ) { page ->
-                            val pageDate = dates.getOrNull(page)
-                            if (pageDate != null && pageDate == date) {
-                                IssueDayContent(
-                                    digestState = digestState,
-                                    summaryStates = summaryStates,
-                                    // 窗口已知且不含选中日 → 分源段不渲染,给注记
-                                    summaryAvailable = summaryWindow?.contains(date) == true,
-                                    summaryWindowKnown = summaryWindow != null,
-                                    listState = listState,
-                                    onRetryDigest = { overviewVm.retryDigest(date) },
-                                    onRetrySource = { summaryVm.retrySource(date, it) },
-                                    onOpenUrl = onOpenUrl
-                                )
-                            } else {
-                                NewsCardSkeletonList(count = 6)
+            androidx.compose.animation.AnimatedContent(
+                targetState = datesState,
+                contentKey = { it::class },
+                transitionSpec = { com.peng.ainewshub.ui.anim.contentRevealTransition() },
+                label = "history-hub-state"
+            ) { s ->
+                when (s) {
+                    is UiState.Loading -> com.peng.ainewshub.ui.components.EditorialFeedSkeleton()
+                    is UiState.Error -> ErrorState(
+                        message = s.message,
+                        title = stringResource(R.string.overview_archive_load_failed),
+                        onRetry = { listVm.loadDates() }
+                    )
+                    is UiState.Success -> {
+                        if (dates.isEmpty()) {
+                            EmptyState(
+                                title = stringResource(R.string.overview_archive_empty_title),
+                                subtitle = stringResource(R.string.overview_archive_empty_subtitle)
+                            )
+                        } else {
+                            // 日期翻页器:禁用外层横向手势(userScrollEnabled = false),避免与内层
+                            // 「分源速览」横向 LazyRow 抢手势冲突;统一由顶栏日历弹层切刊
+                            HorizontalPager(
+                                state = pagerState,
+                                userScrollEnabled = false,
+                                modifier = Modifier.fillMaxSize()
+                            ) { page ->
+                                val pageDate = dates.getOrNull(page)
+                                if (pageDate != null && pageDate == date) {
+                                    IssueDayContent(
+                                        sourceOrder = sourceOrder,
+                                        digestState = digestState,
+                                        summaryStates = summaryStates,
+                                        // 窗口已知且不含选中日 → 分源段不渲染,给注记
+                                        summaryAvailable = summaryWindow?.contains(date) == true,
+                                        summaryWindowKnown = summaryWindow != null,
+                                        listState = listState,
+                                        onRetryDigest = { overviewVm.retryDigest(date) },
+                                        onRetrySource = { summaryVm.retrySource(date, it) },
+                                        onOpenUrl = onOpenUrl
+                                    )
+                                } else {
+                                    com.peng.ainewshub.ui.components.EditorialFeedSkeleton()
+                                }
                             }
                         }
                     }
@@ -477,6 +486,7 @@ private fun splitArchiveDate(context: Context, date: String): Pair<String, Strin
  */
 @Composable
 private fun IssueDayContent(
+    sourceOrder: List<String>,
     digestState: UiState<OverviewDigest>,
     summaryStates: Map<String, UiState<SourceSummary>>,
     summaryAvailable: Boolean,
@@ -513,13 +523,14 @@ private fun IssueDayContent(
         // ===== 总览段:综述卡片 + Breaking 头条卡 + 当日重点分组卡 =====
         when (val s = digestState) {
             is UiState.Loading -> item(key = "digest-skeleton", contentType = "skeleton") {
-                NewsCardSkeletonList(count = 6)
+                com.peng.ainewshub.ui.components.EditorialFeedSkeleton()
             }
             is UiState.Error -> item(key = "digest-error", contentType = "notice") {
                 ErrorState(
                     message = s.message,
                     title = stringResource(R.string.overview_archive_load_failed),
-                    onRetry = onRetryDigest
+                    onRetry = onRetryDigest,
+                    modifier = Modifier.fillParentMaxSize()
                 )
             }
             is UiState.Success -> {
@@ -549,17 +560,12 @@ private fun IssueDayContent(
                 }
 
                 if (regularEntries.isNotEmpty()) {
-                    item(key = "focus_head", contentType = "focus-head") {
+                    item(key = "focus_rule", contentType = "divider") {
                         if (breakingEntries.isEmpty() && digest.digest.isNotBlank()) {
                             Spacer(Modifier.height(4.dp))
-                            HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                            HairlineDivider(startIndent = 22.dp, endIndent = 22.dp)
                         }
                         Spacer(Modifier.height(8.dp))
-                        SectionHeader(
-                            title = stringResource(R.string.history_hub_focus_section),
-                            showAccent = false,
-                            large = true
-                        )
                     }
                     itemsIndexed(
                         items = regularEntries,
@@ -568,7 +574,7 @@ private fun IssueDayContent(
                     ) { pos, (_, entry) ->
                         Column(modifier = Modifier.fillMaxWidth()) {
                             if (pos > 0) {
-                                HairlineDivider(startIndent = 18.dp, endIndent = 18.dp)
+                                HairlineDivider(startIndent = 22.dp, endIndent = 22.dp)
                             }
                             TopEntryRow(
                                 rank = pos + 1,
@@ -611,10 +617,11 @@ private fun IssueDayContent(
             }
             item(key = "sources_switcher", contentType = "sources-switcher") {
                 SourceDeckSwitcher(
-                    sourceKeys = SummaryRepository.SOURCE_KEYS,
+                    sourceKeys = sourceOrder,
                     sourceStates = summaryStates,
                     readUrls = readUrls,
                     showFullListAction = false,
+                    horizontalPadding = 22.dp,
                     onOpenSheetOrSource = { key ->
                         val state = summaryStates[key]
                         val content = (state as? UiState.Success)?.data?.content

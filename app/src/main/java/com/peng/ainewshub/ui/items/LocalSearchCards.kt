@@ -63,21 +63,20 @@ internal fun highlightKeyword(
 ): AnnotatedString {
     val q = query.trim()
     if (q.isEmpty() || text.isEmpty()) return AnnotatedString(text)
-    val lower = text.lowercase()
-    val lowerQ = q.lowercase()
     return buildAnnotatedString {
         var start = 0
         while (start < text.length) {
-            val idx = lower.indexOf(lowerQ, start)
+            val idx = text.indexOf(q, start, ignoreCase = true)
             if (idx < 0) {
                 append(text.substring(start))
                 break
             }
             if (idx > start) append(text.substring(start, idx))
+            val end = (idx + q.length).coerceAtMost(text.length)
             withStyle(SpanStyle(color = highlightColor, fontWeight = FontWeight.SemiBold)) {
-                append(text.substring(idx, idx + q.length))
+                append(text.substring(idx, end))
             }
-            start = idx + q.length
+            start = end
         }
     }
 }
@@ -138,7 +137,7 @@ internal fun LocalSearchNewsCard(
                 Text(
                     text = summaryText,
                     style = AppText.bodySmall,
-                    color = cs.onSurfaceVariant,
+                    color = if (isRead) cs.onSurfaceVariant.copy(alpha = AppAlpha.readDim) else cs.onSurfaceVariant,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

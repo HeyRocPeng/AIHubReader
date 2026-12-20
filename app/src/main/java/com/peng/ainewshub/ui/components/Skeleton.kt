@@ -5,15 +5,19 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
@@ -203,6 +207,99 @@ fun RankRowSkeletonList(
             repeat(count) {
                 RankRowSkeleton(rowVertical = rowVertical)
             }
+        }
+    }
+}
+
+/** 与纸墨社论版面（左竖线综述 + 无框纸面流）同构的综述骨架。 */
+@Composable
+fun EditorialLeadSkeleton(horizontalPadding: Dp = 22.dp) {
+    val cs = MaterialTheme.colorScheme
+    ShimmerHost {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = horizontalPadding, end = horizontalPadding, top = 18.dp, bottom = 20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ShimmerBox(modifier = Modifier.size(84.dp, 10.dp), cornerRadius = 4.dp)
+                ShimmerBox(modifier = Modifier.size(56.dp, 10.dp), cornerRadius = 4.dp)
+            }
+            Spacer(Modifier.height(9.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Min)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .width(2.dp)
+                        .fillMaxHeight()
+                        .background(cs.outlineVariant)
+                )
+                Spacer(Modifier.width(12.dp))
+                Column(modifier = Modifier.weight(1f)) {
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.96f).height(13.dp))
+                    Spacer(Modifier.height(7.dp))
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.88f).height(13.dp))
+                    Spacer(Modifier.height(7.dp))
+                    ShimmerBox(modifier = Modifier.fillMaxWidth(0.62f).height(13.dp))
+                }
+            }
+        }
+    }
+}
+
+/** 与无框纸面流条目同构的骨架行:眉行占位 + 2 行标题 + 2 行短评。 */
+@Composable
+fun FocusRowSkeleton(showTopDivider: Boolean, horizontalPadding: Dp = 22.dp) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        if (showTopDivider) {
+            HairlineDivider(
+                startIndent = horizontalPadding,
+                endIndent = horizontalPadding
+            )
+        }
+        ShimmerHost {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = horizontalPadding, vertical = 17.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    ShimmerBox(modifier = Modifier.size(116.dp, 10.dp), cornerRadius = 4.dp)
+                    ShimmerBox(modifier = Modifier.size(72.dp, 10.dp), cornerRadius = 4.dp)
+                }
+                Spacer(Modifier.height(8.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.94f).height(15.dp))
+                Spacer(Modifier.height(6.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.68f).height(15.dp))
+                Spacer(Modifier.height(8.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.92f).height(11.dp))
+                Spacer(Modifier.height(5.dp))
+                ShimmerBox(modifier = Modifier.fillMaxWidth(0.74f).height(11.dp))
+            }
+        }
+    }
+}
+
+/** 纸墨社论版面整页加载骨架（今天 / 过刊 / 周刊复用）。 */
+@Composable
+fun EditorialFeedSkeleton(
+    rows: Int = 4,
+    horizontalPadding: Dp = 22.dp,
+    modifier: Modifier = Modifier
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        EditorialLeadSkeleton(horizontalPadding = horizontalPadding)
+        repeat(rows) { idx ->
+            FocusRowSkeleton(showTopDivider = idx > 0, horizontalPadding = horizontalPadding)
         }
     }
 }

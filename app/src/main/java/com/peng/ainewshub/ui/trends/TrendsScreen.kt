@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
@@ -40,9 +41,11 @@ import com.peng.ainewshub.R
 import com.peng.ainewshub.data.repo.SummaryRepository
 import com.peng.ainewshub.data.repo.TrendKeyword
 import com.peng.ainewshub.data.repo.TrendsDigest
+import com.peng.ainewshub.ui.EmptyState
 import com.peng.ainewshub.ui.anim.Motion
-import com.peng.ainewshub.ui.components.AppCard
 import com.peng.ainewshub.ui.components.HairlineDivider
+import com.peng.ainewshub.ui.components.rememberReadUrls
+import com.peng.ainewshub.ui.theme.AppAlpha
 import com.peng.ainewshub.ui.components.LocalFeedQuickAction
 import com.peng.ainewshub.ui.components.RankBadge
 import com.peng.ainewshub.ui.components.rememberHaptics
@@ -107,34 +110,40 @@ internal fun TrendsContent(
         }
 
         val keywords = digest.keywords
-        if (keywords.isNotEmpty()) {
-            item(key = "keywords-card", contentType = "keywords-card") {
-                AppCard(
+        if (keywords.isEmpty()) {
+            item(key = "keywords-empty", contentType = "empty") {
+                EmptyState(
+                    title = stringResource(R.string.trends_no_data_title),
+                    subtitle = stringResource(R.string.trends_no_data_subtitle),
+                    modifier = Modifier.fillParentMaxSize()
+                )
+            }
+        } else {
+            itemsIndexed(
+                items = keywords,
+                key = { _, k -> k.term },
+                contentType = { _, _ -> "keyword" }
+            ) { index, keyword ->
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 4.dp)
+                        .animateContentSize(
+                            spring(stiffness = Motion.SPRING_STIFFNESS)
+                        )
                 ) {
-                    keywords.forEachIndexed { index, keyword ->
-                        Column(
-                            modifier = Modifier.animateContentSize(
-                                spring(stiffness = Motion.SPRING_STIFFNESS)
-                            )
-                        ) {
-                            KeywordRow(
-                                rank = index + 1,
-                                keyword = keyword,
-                                expanded = expandedTerm == keyword.term,
-                                onToggle = {
-                                    haptics.tick()
-                                    onToggleTerm(if (expandedTerm == keyword.term) null else keyword.term)
-                                },
-                                onOpenUrl = onOpenUrl,
-                                onSearchTerm = onSearchTerm
-                            )
-                            if (index < keywords.lastIndex) {
-                                HairlineDivider(startIndent = 50.dp, endIndent = 14.dp)
-                            }
-                        }
+                    KeywordRow(
+                        rank = index + 1,
+                        keyword = keyword,
+                        expanded = expandedTerm == keyword.term,
+                        onToggle = {
+                            haptics.tick()
+                            onToggleTerm(if (expandedTerm == keyword.term) null else keyword.term)
+                        },
+                        onOpenUrl = onOpenUrl,
+                        onSearchTerm = onSearchTerm
+                    )
+                    if (index < keywords.lastIndex) {
+                        HairlineDivider(startIndent = 50.dp, endIndent = 18.dp)
                     }
                 }
             }
@@ -387,6 +396,7 @@ private fun KeywordItems(
     val cs = MaterialTheme.colorScheme
     val context = LocalContext.current
     val onQuickAction = LocalFeedQuickAction.current
+    val readUrls = rememberReadUrls()
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -397,21 +407,27 @@ private fun KeywordItems(
     ) {
         keyword.items.forEachIndexed { i, item ->
             val sourceLabel = SummaryRepository.titleOf(context, item.source)
+            val isRead = item.url.isNotBlank() && item.url in readUrls
+            val titleColor = if (isRead) cs.onSurface.copy(alpha = AppAlpha.readDim) else cs.onSurface
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = { onOpenUrl(item.url, item.title, sourceLabel) },
-                        onLongClick = if (onQuickAction != null && item.url.isNotBlank()) {
-                            { onQuickAction(item.url, item.title, sourceLabel) }
-                        } else null
+                    .then(
+                        if (item.url.isNotBlank()) {
+                            Modifier.combinedClickable(
+                                onClick = { onOpenUrl(item.url, item.title, sourceLabel) },
+                                onLongClick = onQuickAction?.let { act ->
+                                    { act(item.url, item.title, sourceLabel) }
+                                }
+                            )
+                        } else Modifier
                     )
                     .padding(vertical = 8.dp)
             ) {
                 Text(
                     text = item.title,
                     style = AppText.bodySmall,
-                    color = cs.onSurface,
+                    color = titleColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
