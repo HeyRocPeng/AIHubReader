@@ -255,6 +255,85 @@ class SettingsStore(context: Context) {
         return enabled
     }
 
+    // ===== 完整备份快照导出与恢复 =====
+
+    /** 显示偏好与使用习惯的完整快照（供全量换机备份导出/恢复，无敏感信息）。 */
+    data class BackupSnapshot(
+        val themeMode: ThemeMode = ThemeMode.System,
+        val fontScale: FontScale = FontScale.Standard,
+        val language: AppLanguage = AppLanguage.SYSTEM,
+        val sourceOrder: List<String> = DEFAULT_SOURCE_ORDER,
+        val searchHistory: List<String> = emptyList(),
+        val summarySeen: Map<String, Long> = emptyMap(),
+        val onboardingDone: Boolean = true,
+        val clipboardLinkDetect: Boolean = false,
+        val autoReaderHosts: Set<String> = emptySet()
+    )
+
+    /** 一次性读取当前全部可备份偏好。 */
+    suspend fun exportSnapshot(): BackupSnapshot {
+        val p = dataStore.data.first()
+        val storedOrder = p[KEY_SOURCE_ORDER].orEmpty()
+            .split('\n').map { it.trim() }.filter { it.isNotEmpty() }
+        val known = DEFAULT_SOURCE_ORDER.toSet()
+        val seen = linkedSetOf<String>()
+        storedOrder.filter { it in known }.forEach { seen.add(it) }
+        DEFAULT_SOURCE_ORDER.forEach { if (it !in seen) seen.add(it) }
+
+        return BackupSnapshot(
+            themeMode = p[KEY_THEME]?.let { name -> runCatching { ThemeMode.valueOf(name) }.getOrNull() }
+                ?: ThemeMode.System,
+            fontScale = p[KEY_FONT_SCALE]?.let { name -> runCatching { FontScale.valueOf(name) }.getOrNull() }
+                ?: FontScale.Standard,
+            language = p[KEY_LANGUAGE]?.let { name -> runCatching { AppLanguage.valueOf(name) }.getOrNull() }
+                ?: AppLanguage.SYSTEM,
+            sourceOrder = seen.toList(),
+            searchHistory = p[KEY_SEARCH_HISTORY].orEmpty()
+                .split('\n').map { it.trim() }.filter { it.isNotEmpty() }.take(MAX_SEARCH_HISTORY),
+            summarySeen = parseSummarySeen(p[KEY_SUMMARY_SEEN].orEmpty()),
+            onboardingDone = p[KEY_ONBOARDING_DONE] ?: false,
+            clipboardLinkDetect = p[KEY_CLIPBOARD_LINK_DETECT] ?: false,
+            autoReaderHosts = p[KEY_AUTO_READER_HOSTS].orEmpty()
+                .map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        )
+    }
+
+    /** 将备份中的偏好快照写入本地（换机恢复默认置 `onboardingDone = true` 免重复弹首启引导）。 */
+    suspend fun restoreSnapshot(snapshot: BackupSnapshot) {
+        dataStore.edit { p ->
+            p[KEY_THEME] = snapshot.themeMode.name
+            p[KEY_FONT_SCALE] = snapshot.fontScale.name
+            p[KEY_LANGUAGE] = snapshot.language.name
+            if (snapshot.sourceOrder.isNotEmpty()) {
+                val known = DEFAULT_SOURCE_ORDER.toSet()
+                val seen = linkedSetOf<String>()
+                snapshot.sourceOrder.filter { it in known }.forEach { seen.add(it) }
+                DEFAULT_SOURCE_ORDER.forEach { if (it !in seen) seen.add(it) }
+                p[KEY_SOURCE_ORDER] = seen.joinToString("\n")
+            }
+            val cleanHistory = snapshot.searchHistory
+                .map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(MAX_SEARCH_HISTORY)
+            if (cleanHistory.isNotEmpty()) {
+                p[KEY_SEARCH_HISTORY] = cleanHistory.joinToString("\n")
+            } else {
+                p.remove(KEY_SEARCH_HISTORY)
+            }
+            if (snapshot.summarySeen.isNotEmpty()) {
+                p[KEY_SUMMARY_SEEN] = snapshot.summarySeen.entries
+                    .filter { it.key.isNotBlank() && it.value > 0L }
+                    .joinToString("\n") { "${it.key}=${it.value}" }
+            }
+            p[KEY_ONBOARDING_DONE] = true
+            p[KEY_CLIPBOARD_LINK_DETECT] = snapshot.clipboardLinkDetect
+            p[KEY_AUTO_READER_HOSTS] = snapshot.autoReaderHosts
+                .map { it.trim().lowercase() }
+                .filter { it.isNotEmpty() }
+                .sorted()
+                .take(MAX_AUTO_READER_HOSTS)
+                .toSet()
+        }
+    }
+
     private companion object {
         val KEY_THEME = stringPreferencesKey("theme_mode")
         val KEY_FONT_SCALE = stringPreferencesKey("font_scale")

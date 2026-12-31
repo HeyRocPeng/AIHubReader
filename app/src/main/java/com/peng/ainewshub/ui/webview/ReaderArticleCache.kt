@@ -1,6 +1,7 @@
 package com.peng.ainewshub.ui.webview
 
 import android.content.Context
+import com.peng.ainewshub.data.repo.SnapshotImageStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -21,9 +22,13 @@ internal class ReaderArticleCache(
     private val cacheDir: File,
     private val maxEntries: Int = DEFAULT_MAX_ENTRIES,
     private val maxBytes: Long = DEFAULT_MAX_BYTES,
-    private val ttlMs: Long = DEFAULT_TTL_MS
+    private val ttlMs: Long = DEFAULT_TTL_MS,
+    private val imageStore: SnapshotImageStore? = null
 ) {
-    constructor(context: Context) : this(File(context.cacheDir, CACHE_DIR_NAME))
+    constructor(context: Context) : this(
+        cacheDir = File(context.cacheDir, CACHE_DIR_NAME),
+        imageStore = SnapshotImageStore.get(context)
+    )
 
     /** 读取有效缓存;未命中、过期或文件损坏返回 null。 */
     suspend fun get(url: String, nowMs: Long = System.currentTimeMillis()): ReaderArticle? =
@@ -79,12 +84,14 @@ internal class ReaderArticleCache(
             }
             target.setLastModified(nowMs)
             pruneIfNeeded()
+            imageStore?.fetchArticleImagesAsync(url, article.contentHtml, permanent = false)
         }
     }
 
     /** 删除指定 URL 的缓存(例如用户手动刷新原网页时失效旧正文)。 */
     suspend fun remove(url: String) = withContext(Dispatchers.IO) {
         runCatching { fileFor(url)?.delete() }
+        imageStore?.deleteTempArticle(url)
         Unit
     }
 
@@ -108,6 +115,7 @@ internal class ReaderArticleCache(
             if (f.delete()) {
                 remaining--
                 totalBytes -= len
+                imageStore?.deleteTempArticleByHash(f.nameWithoutExtension)
             }
         }
     }

@@ -37,6 +37,7 @@ class ArticleSnapshotRepository(
     private val extractor: suspend (url: String) -> ReaderArticle? = { null },
     private val onTitleResolved: (suspend (url: String, title: String) -> Unit)? = null,
     private val onVacuum: (() -> Unit)? = null,
+    private val imageStore: SnapshotImageStore? = null,
     private val nowProvider: () -> Long = System::currentTimeMillis
 ) {
     private val bgScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -126,6 +127,7 @@ class ArticleSnapshotRepository(
         if (WebTitleFilter.isUsableWebTitle(cleanTitle, url)) {
             runCatching { onTitleResolved?.invoke(url, cleanTitle) }
         }
+        imageStore?.fetchArticleImagesAsync(url, sanitized, permanent = true, forceRefresh = overwrite)
         true
     }
 
@@ -180,6 +182,7 @@ class ArticleSnapshotRepository(
         if (clean.isEmpty()) return@withContext
         if (!isReferenced(trimmed, clean)) {
             snapshotDao.deleteByCleanUrl(clean)
+            imageStore?.deletePermanentArticle(clean)
         }
     }
 
@@ -201,15 +204,16 @@ class ArticleSnapshotRepository(
         }
 
         val orphans = snapshotDao.getAllCleanUrls().filter { it !in activeCleanUrls }
-        if (orphans.isEmpty()) return@withContext 0
-
         var deleted = 0
-        orphans.chunked(SQLITE_BIND_BATCH).forEach { batch ->
-            deleted += snapshotDao.deleteByCleanUrls(batch)
+        if (orphans.isNotEmpty()) {
+            orphans.chunked(SQLITE_BIND_BATCH).forEach { batch ->
+                deleted += snapshotDao.deleteByCleanUrls(batch)
+            }
+            if (deleted > 0 && vacuumIfDeleted) {
+                runCatching { onVacuum?.invoke() }
+            }
         }
-        if (deleted > 0 && vacuumIfDeleted) {
-            runCatching { onVacuum?.invoke() }
-        }
+        imageStore?.prunePermanentOrphans(activeCleanUrls)
         deleted
     }
 
@@ -227,6 +231,7 @@ class ArticleSnapshotRepository(
             previous == null -> Unit
             previous.status == ArticleSnapshotEntity.STATUS_READY && previous.contentHtml.isNotBlank() -> {
                 snapshotDao.upsert(previous)
+                imageStore?.fetchArticleImagesAsync(previous.url.ifBlank { url }, previous.contentHtml, permanent = true)
             }
             previous.status == ArticleSnapshotEntity.STATUS_PENDING -> {
                 enqueueCapture(url)
@@ -278,6 +283,7 @@ class ArticleSnapshotRepository(
                         if (WebTitleFilter.isUsableWebTitle(cleanTitle, meta.url)) {
                             runCatching { onTitleResolved?.invoke(meta.url, cleanTitle) }
                         }
+                        imageStore?.fetchArticleImagesAsync(meta.url, sanitized, permanent = true)
                     } else {
                         val nextAttempts = meta.attemptCount + 1
                         val nextStatus = if (nextAttempts >= MAX_ATTEMPTS) {
@@ -345,7 +351,9 @@ class ArticleSnapshotRepository(
         internal fun sanitizeSnapshotHtml(rawHtml: String): String {
             val trimmed = rawHtml.trim()
             if (trimmed.isEmpty()) return ""
-            val stripped = INLINE_LARGE_DATA_URI_REGEX.replace(trimmed, "")
+            val stripped = SnapshotImageStore.stripRedundantSrcset(
+                INLINE_LARGE_DATA_URI_REGEX.replace(trimmed, "")
+            )
             if (stripped.length <= MAX_CONTENT_CHARS) return stripped
 
             val slice = stripped.substring(0, MAX_CONTENT_CHARS)

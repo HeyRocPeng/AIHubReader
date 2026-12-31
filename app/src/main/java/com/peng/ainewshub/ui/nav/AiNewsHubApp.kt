@@ -195,7 +195,8 @@ internal fun AiNewsHubApp(
                     db.favoriteDao().updateTitle(u, extractedTitle)
                 }
             },
-            onVacuum = db::vacuum
+            onVacuum = db::vacuum,
+            imageStore = com.peng.ainewshub.data.repo.SnapshotImageStore.get(appContext)
         )
     }
     // 收藏仓库(进程级单例):同一 Room 库,WebView 顶栏星标读写。

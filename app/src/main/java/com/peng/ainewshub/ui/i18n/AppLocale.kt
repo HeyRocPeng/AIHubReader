@@ -55,6 +55,11 @@ object AppLocale {
         return base.createConfigurationContext(config)
     }
 
+    /** 清空内存语言缓存（供冷启动恢复备份偏好后重新从 DataStore 读取）。 */
+    fun invalidateCache() {
+        cached = null
+    }
+
     /** 设置页选择语言:持久化 + 更新缓存 + 刷新桌面快捷方式文案 + 重建 Activity 生效。 */
     suspend fun select(activity: Activity, store: SettingsStore, lang: AppLanguage) {
         store.updateLanguage(lang)

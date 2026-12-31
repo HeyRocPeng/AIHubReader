@@ -351,10 +351,16 @@ private fun ZoomableLightboxPage(
     var useNoReferer by remember(imageUrl) { mutableStateOf(refererUrl.isBlank()) }
 
     val request = remember(imageUrl, refererUrl, retryCount, useNoReferer) {
+        val localFile = if (refererUrl.isNotBlank()) {
+            com.peng.ainewshub.data.repo.SnapshotImageStore.get(context)
+                .findImageFile(listOf(refererUrl), imageUrl)?.file
+        } else {
+            null
+        }
         ImageRequest.Builder(context)
-            .data(imageUrl)
+            .data(localFile ?: imageUrl)
             .apply {
-                if (!useNoReferer && (refererUrl.startsWith("http://", ignoreCase = true) ||
+                if (localFile == null && !useNoReferer && (refererUrl.startsWith("http://", ignoreCase = true) ||
                         refererUrl.startsWith("https://", ignoreCase = true))
                 ) {
                     addHeader("Referer", refererUrl)

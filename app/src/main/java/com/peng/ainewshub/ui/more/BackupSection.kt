@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
@@ -21,11 +22,10 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.foundation.layout.size
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,6 +40,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.peng.ainewshub.R
+import com.peng.ainewshub.data.CacheManager
 import com.peng.ainewshub.data.backup.BackupAssetCounts
 import com.peng.ainewshub.data.backup.BackupDocument
 import com.peng.ainewshub.data.backup.BackupException
@@ -47,6 +48,9 @@ import com.peng.ainewshub.data.backup.BackupFileHelper
 import com.peng.ainewshub.data.backup.BackupFormat
 import com.peng.ainewshub.data.backup.BackupRepository
 import com.peng.ainewshub.data.backup.BackupSelection
+import com.peng.ainewshub.data.backup.FullBackupManager
+import com.peng.ainewshub.data.backup.FullBackupManifest
+import com.peng.ainewshub.data.backup.FullBackupProgress
 import com.peng.ainewshub.ui.UiToasts
 import com.peng.ainewshub.ui.components.AppActionButton
 import com.peng.ainewshub.ui.components.AppActionButtonStyle
@@ -56,15 +60,23 @@ import com.peng.ainewshub.ui.components.HairlineDivider
 import com.peng.ainewshub.ui.components.SegmentedOptionRow
 import com.peng.ainewshub.ui.components.SettingsRow
 import com.peng.ainewshub.ui.theme.AppText
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+private data class PendingFullRestore(
+    val uri: Uri,
+    val manifest: FullBackupManifest
+)
+
 /**
  * 设置页「数据备份」区块：
- *  - 导出数据：拉起半屏弹层，按模块勾选（稍后读 / 收藏 / AI 总结）+ 格式切换（JSON 备份 / Markdown）+ 本地保存或系统分享；
- *  - 导入恢复：调起系统 SAF 选择 JSON 备份，解析预览后单事务增量合并，不覆盖现有记录。
+ *  - 备份与导出：默认提供「完整备份 (.zip)」（打包 DB、离线正文与图片、阅读历史、搜索索引、偏好与翻译缓存，不含 API 密钥），
+ *    同时保留轻量 JSON（多设备增量合并）与 Markdown 归档导出；
+ *  - 导入恢复：单一入口自动按文件魔数识别 `.zip`（预览校验 → 暂存 → 自动重启冷启原子替换）或 `.json`（单事务增量合并）。
  */
 @Composable
 internal fun BackupSection(backupRepo: BackupRepository) {
@@ -75,49 +87,51 @@ internal fun BackupSection(backupRepo: BackupRepository) {
 
     var showExportSheet by rememberSaveable { mutableStateOf(false) }
     var pendingImportDoc by remember { mutableStateOf<BackupDocument?>(null) }
+    var pendingFullRestore by remember { mutableStateOf<PendingFullRestore?>(null) }
     var importing by remember { mutableStateOf(false) }
+    var importProgress by remember { mutableStateOf<FullBackupProgress?>(null) }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri: Uri? ->
         if (uri == null) return@rememberLauncherForActivityResult
         scope.launch {
-            val parsed = withContext(Dispatchers.IO) {
-                runCatching {
-                    val stream = context.contentResolver.openInputStream(uri)
-                        ?: error("Cannot open input stream")
-                    stream.use { backupRepo.parseBackupStream(it) }
+            val outcome = runCatching {
+                if (FullBackupManager.isZipBackupUri(context, uri)) {
+                    val manifest = FullBackupManager.inspectArchiveUri(context, uri)
+                    PendingFullRestore(uri = uri, manifest = manifest)
+                } else {
+                    withContext(Dispatchers.IO) {
+                        val stream = context.contentResolver.openInputStream(uri)
+                            ?: error("Cannot open input stream")
+                        stream.use { backupRepo.parseBackupStream(it) }
+                    }
                 }
             }
-            parsed.onSuccess { doc ->
-                if (doc.totalItems == 0 && doc.favoriteGroups.isEmpty()) {
-                    UiToasts.show(context.getString(R.string.backup_import_empty_file))
-                } else {
-                    pendingImportDoc = doc
+            outcome.onSuccess { parsed ->
+                when (parsed) {
+                    is PendingFullRestore -> pendingFullRestore = parsed
+                    is BackupDocument -> {
+                        if (parsed.totalItems == 0 && parsed.favoriteGroups.isEmpty()) {
+                            UiToasts.show(context.getString(R.string.backup_import_empty_file))
+                        } else {
+                            pendingImportDoc = parsed
+                        }
+                    }
                 }
             }.onFailure { err ->
-                val msg = when (err) {
-                    is BackupException.FileTooLarge ->
-                        context.getString(R.string.backup_import_error_too_large)
-                    is BackupException.UnsupportedSchemaVersion ->
-                        context.getString(R.string.backup_import_error_version, err.version)
-                    is BackupException.InvalidFormat ->
-                        context.getString(R.string.backup_import_error_invalid)
-                    else ->
-                        context.getString(R.string.backup_import_error_failed)
-                }
-                UiToasts.show(msg)
+                UiToasts.show(mapBackupErrorMessage(context, err))
             }
         }
     }
 
-    val exportSubtitle = if (counts.total > 0) {
+    val exportSubtitle = if (counts.total > 0 || counts.snapshots > 0) {
         stringResource(
             R.string.settings_backup_export_subtitle,
             counts.readLater,
             counts.favorites,
             counts.excerpts,
-            counts.aiSummaries
+            counts.snapshots
         )
     } else {
         stringResource(R.string.settings_backup_export_empty)
@@ -133,7 +147,7 @@ internal fun BackupSection(backupRepo: BackupRepository) {
         title = stringResource(R.string.settings_backup_import_title),
         subtitle = stringResource(R.string.settings_backup_import_subtitle),
         onClick = {
-            // 国产 ROM 文件管理器常把微信保存的 .json 标为 octet-stream，传 */* 避免文件灰掉不可选，由解码器校验格式
+            // 国产 ROM 文件管理器常把微信保存的 .zip/.json 标为 octet-stream，传 */* 避免灰掉不可选，由魔数与解码器校验
             runCatching { importLauncher.launch(arrayOf("*/*")) }
                 .onFailure { UiToasts.show(context.getString(R.string.backup_import_error_failed)) }
         }
@@ -167,12 +181,49 @@ internal fun BackupSection(backupRepo: BackupRepository) {
                                 summary.totalSkipped
                             )
                         )
-                    }.onFailure {
-                        UiToasts.show(context.getString(R.string.backup_import_error_failed))
+                    }.onFailure { err ->
+                        UiToasts.show(mapBackupErrorMessage(context, err))
                     }
                 }
             },
             onDismiss = { if (!importing) pendingImportDoc = null }
+        )
+    }
+
+    pendingFullRestore?.let { pending ->
+        FullBackupImportPreviewDialog(
+            manifest = pending.manifest,
+            importing = importing,
+            progress = importProgress,
+            onConfirm = { restorePrefs ->
+                if (importing) return@FullBackupImportPreviewDialog
+                importing = true
+                importProgress = FullBackupProgress(FullBackupProgress.Stage.EXTRACTING)
+                scope.launch {
+                    val result = runCatching {
+                        FullBackupManager.stageRestoreFromUri(
+                            context = context,
+                            uri = pending.uri,
+                            restorePrefs = restorePrefs,
+                            onProgress = { p -> importProgress = p }
+                        )
+                    }
+                    result.onSuccess {
+                        FullBackupManager.restartApp(context)
+                    }.onFailure { err ->
+                        importing = false
+                        importProgress = null
+                        pendingFullRestore = null
+                        UiToasts.show(mapBackupErrorMessage(context, err))
+                    }
+                }
+            },
+            onDismiss = {
+                if (!importing) {
+                    pendingFullRestore = null
+                    importProgress = null
+                }
+            }
         )
     }
 }
@@ -187,12 +238,19 @@ private fun BackupExportSheet(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
+    var formatOrdinal by rememberSaveable { mutableStateOf(BackupFormat.FULL_ARCHIVE.ordinal) }
+    var includeTempReaderCache by rememberSaveable { mutableStateOf(true) }
     var includeReadLater by rememberSaveable { mutableStateOf(true) }
     var includeFavorites by rememberSaveable { mutableStateOf(true) }
     var includeExcerpts by rememberSaveable { mutableStateOf(true) }
     var includeAiSummaries by rememberSaveable { mutableStateOf(true) }
-    var formatOrdinal by rememberSaveable { mutableStateOf(BackupFormat.JSON.ordinal) }
     var busy by remember { mutableStateOf(false) }
+    var progress by remember { mutableStateOf<FullBackupProgress?>(null) }
+    var localSummary by remember { mutableStateOf<FullBackupManager.LocalStorageSummary?>(null) }
+
+    LaunchedEffect(Unit) {
+        localSummary = runCatching { FullBackupManager.computeLocalSummary(context) }.getOrNull()
+    }
 
     val format = BackupFormat.entries[formatOrdinal]
     val selection = BackupSelection(
@@ -206,6 +264,10 @@ private fun BackupExportSheet(
             (if (includeFavorites) counts.favorites else 0) +
             (if (includeExcerpts) counts.excerpts else 0) +
             (if (includeAiSummaries) counts.aiSummaries else 0)
+    val canExport = when (format) {
+        BackupFormat.FULL_ARCHIVE -> !busy
+        BackupFormat.JSON, BackupFormat.MARKDOWN -> !busy && selection.hasAny && selectedItemCount > 0
+    }
 
     val appVersion = remember(context) { appVersionName(context) }
     val isEnglish = remember(context.resources.configuration) {
@@ -213,7 +275,7 @@ private fun BackupExportSheet(
         locale.language.startsWith("en", ignoreCase = true)
     }
 
-    fun handleSaveUri(uri: Uri?, targetFormat: BackupFormat) {
+    fun handleSaveTextUri(uri: Uri?, targetFormat: BackupFormat) {
         if (uri == null) return
         busy = true
         scope.launch {
@@ -231,15 +293,51 @@ private fun BackupExportSheet(
         }
     }
 
+    fun handleSaveFullZipUri(uri: Uri?) {
+        if (uri == null) return
+        busy = true
+        progress = FullBackupProgress(FullBackupProgress.Stage.PREPARING)
+        scope.launch {
+            val result = runCatching {
+                withContext(Dispatchers.IO) {
+                    val out = context.contentResolver.openOutputStream(uri, "wt")
+                        ?: error("Cannot open output stream for uri: $uri")
+                    out.use { stream ->
+                        FullBackupManager.exportFullArchive(
+                            context = context,
+                            outputStream = stream,
+                            appVersion = appVersion,
+                            includeTempReaderCache = includeTempReaderCache,
+                            onProgress = { p -> progress = p }
+                        )
+                    }
+                }
+            }
+            busy = false
+            progress = null
+            result.onSuccess {
+                UiToasts.show(context.getString(R.string.backup_toast_saved))
+                onDismiss()
+            }.onFailure {
+                UiToasts.show(context.getString(R.string.backup_toast_export_failed))
+            }
+        }
+    }
+
+    val saveFullZipLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument(BackupFileHelper.mimeTypeOf(BackupFormat.FULL_ARCHIVE))
+    ) { uri -> handleSaveFullZipUri(uri) }
+
     val saveJsonLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(BackupFileHelper.mimeTypeOf(BackupFormat.JSON))
-    ) { uri -> handleSaveUri(uri, BackupFormat.JSON) }
+    ) { uri -> handleSaveTextUri(uri, BackupFormat.JSON) }
 
     val saveMarkdownLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument(BackupFileHelper.mimeTypeOf(BackupFormat.MARKDOWN))
-    ) { uri -> handleSaveUri(uri, BackupFormat.MARKDOWN) }
+    ) { uri -> handleSaveTextUri(uri, BackupFormat.MARKDOWN) }
 
     val formatOptions = listOf(
+        stringResource(R.string.backup_format_full),
         stringResource(R.string.backup_format_json),
         stringResource(R.string.backup_format_markdown)
     )
@@ -270,34 +368,6 @@ private fun BackupExportSheet(
             Spacer(Modifier.height(14.dp))
 
             Text(
-                text = stringResource(R.string.backup_export_content_label),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Spacer(Modifier.height(4.dp))
-            BackupModuleOptionRow(
-                checked = includeReadLater,
-                onCheckedChange = { includeReadLater = it },
-                title = stringResource(R.string.backup_module_read_later, counts.readLater)
-            )
-            BackupModuleOptionRow(
-                checked = includeFavorites,
-                onCheckedChange = { includeFavorites = it },
-                title = stringResource(R.string.backup_module_favorites, counts.favorites)
-            )
-            BackupModuleOptionRow(
-                checked = includeExcerpts,
-                onCheckedChange = { includeExcerpts = it },
-                title = stringResource(R.string.backup_module_excerpts, counts.excerpts)
-            )
-            BackupModuleOptionRow(
-                checked = includeAiSummaries,
-                onCheckedChange = { includeAiSummaries = it },
-                title = stringResource(R.string.backup_module_ai_summaries, counts.aiSummaries)
-            )
-
-            Spacer(Modifier.height(12.dp))
-            Text(
                 text = stringResource(R.string.backup_export_format_label),
                 style = MaterialTheme.typography.labelMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -306,14 +376,14 @@ private fun BackupExportSheet(
             SegmentedOptionRow(
                 options = formatOptions,
                 selectedIndex = formatOrdinal,
-                onSelect = { formatOrdinal = it }
+                onSelect = { if (!busy) formatOrdinal = it }
             )
             Text(
                 text = stringResource(
-                    if (format == BackupFormat.JSON) {
-                        R.string.backup_format_json_hint
-                    } else {
-                        R.string.backup_format_markdown_hint
+                    when (format) {
+                        BackupFormat.FULL_ARCHIVE -> R.string.backup_format_full_hint
+                        BackupFormat.JSON -> R.string.backup_format_json_hint
+                        BackupFormat.MARKDOWN -> R.string.backup_format_markdown_hint
                     }
                 ),
                 style = AppText.caption,
@@ -321,29 +391,143 @@ private fun BackupExportSheet(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
+            Spacer(Modifier.height(14.dp))
+            if (format == BackupFormat.FULL_ARCHIVE) {
+                val summary = localSummary
+                if (summary != null) {
+                    Text(
+                        text = stringResource(
+                            R.string.backup_full_summary_line,
+                            CacheManager.formatSize(summary.totalEstimatedBytes),
+                            summary.snapshotReadyCount
+                        ),
+                        style = AppText.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    if (summary.snapshotMissingImagesCount > 0) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp)
+                        ) {
+                            Text(
+                                text = stringResource(
+                                    R.string.backup_full_missing_images_hint,
+                                    summary.snapshotMissingImagesCount
+                                ),
+                                style = AppText.caption,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                enabled = !busy,
+                                onClick = {
+                                    busy = true
+                                    progress = FullBackupProgress(FullBackupProgress.Stage.BACKFILLING_IMAGES)
+                                    scope.launch {
+                                        val fetched = runCatching {
+                                            FullBackupManager.backfillMissingSnapshotImages(context) { p ->
+                                                progress = p
+                                            }
+                                        }.getOrDefault(0)
+                                        localSummary = runCatching {
+                                            FullBackupManager.computeLocalSummary(context)
+                                        }.getOrNull()
+                                        busy = false
+                                        progress = null
+                                        UiToasts.show(
+                                            if (fetched > 0) {
+                                                context.getString(R.string.backup_full_backfill_done, fetched)
+                                            } else {
+                                                context.getString(R.string.backup_full_backfill_none)
+                                            }
+                                        )
+                                    }
+                                }
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.backup_full_backfill_btn),
+                                    style = AppText.caption
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+                BackupModuleOptionRow(
+                    checked = includeTempReaderCache,
+                    onCheckedChange = { if (!busy) includeTempReaderCache = it },
+                    title = stringResource(R.string.backup_full_include_temp_cache)
+                )
+            } else {
+                Text(
+                    text = stringResource(R.string.backup_export_content_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(Modifier.height(4.dp))
+                BackupModuleOptionRow(
+                    checked = includeReadLater,
+                    onCheckedChange = { if (!busy) includeReadLater = it },
+                    title = stringResource(R.string.backup_module_read_later, counts.readLater)
+                )
+                BackupModuleOptionRow(
+                    checked = includeFavorites,
+                    onCheckedChange = { if (!busy) includeFavorites = it },
+                    title = stringResource(R.string.backup_module_favorites, counts.favorites)
+                )
+                BackupModuleOptionRow(
+                    checked = includeExcerpts,
+                    onCheckedChange = { if (!busy) includeExcerpts = it },
+                    title = stringResource(R.string.backup_module_excerpts, counts.excerpts)
+                )
+                BackupModuleOptionRow(
+                    checked = includeAiSummaries,
+                    onCheckedChange = { if (!busy) includeAiSummaries = it },
+                    title = stringResource(R.string.backup_module_ai_summaries, counts.aiSummaries)
+                )
+            }
+
+            if (busy && progress != null) {
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                    Text(
+                        text = formatProgressText(progress!!),
+                        style = AppText.caption,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             Spacer(Modifier.height(18.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                if (busy) {
+                if (busy && progress == null) {
                     CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp)
                 }
                 AppActionButton(
                     text = stringResource(R.string.backup_btn_save_local),
-                    enabled = !busy && selection.hasAny && selectedItemCount > 0,
+                    enabled = canExport,
                     onClick = {
-                        if (selectedItemCount <= 0) {
+                        if (format != BackupFormat.FULL_ARCHIVE && selectedItemCount <= 0) {
                             UiToasts.show(context.getString(R.string.backup_toast_nothing_selected))
                             return@AppActionButton
                         }
                         val fileName = BackupFileHelper.defaultFileName(format)
                         val launched = runCatching {
-                            if (format == BackupFormat.JSON) {
-                                saveJsonLauncher.launch(fileName)
-                            } else {
-                                saveMarkdownLauncher.launch(fileName)
+                            when (format) {
+                                BackupFormat.FULL_ARCHIVE -> saveFullZipLauncher.launch(fileName)
+                                BackupFormat.JSON -> saveJsonLauncher.launch(fileName)
+                                BackupFormat.MARKDOWN -> saveMarkdownLauncher.launch(fileName)
                             }
                         }
                         if (launched.isFailure) {
@@ -355,31 +539,60 @@ private fun BackupExportSheet(
                 )
                 AppActionButton(
                     text = stringResource(R.string.backup_btn_share_file),
-                    enabled = !busy && selection.hasAny && selectedItemCount > 0,
+                    enabled = canExport,
                     onClick = {
-                        if (selectedItemCount <= 0) {
+                        if (format != BackupFormat.FULL_ARCHIVE && selectedItemCount <= 0) {
                             UiToasts.show(context.getString(R.string.backup_toast_nothing_selected))
                             return@AppActionButton
                         }
                         busy = true
+                        if (format == BackupFormat.FULL_ARCHIVE) {
+                            progress = FullBackupProgress(FullBackupProgress.Stage.PREPARING)
+                        }
                         scope.launch {
                             val result = runCatching {
-                                val content = buildExportContent(
-                                    backupRepo,
-                                    selection,
-                                    format,
-                                    appVersion,
-                                    isEnglish
-                                )
-                                BackupFileHelper.shareTextFile(
-                                    context = context,
-                                    fileName = BackupFileHelper.defaultFileName(format),
-                                    mimeType = BackupFileHelper.mimeTypeOf(format),
-                                    content = content,
-                                    chooserTitle = context.getString(R.string.backup_export_sheet_title)
-                                ).getOrThrow()
+                                val fileName = BackupFileHelper.defaultFileName(format)
+                                val mimeType = BackupFileHelper.mimeTypeOf(format)
+                                val title = context.getString(R.string.backup_export_sheet_title)
+                                if (format == BackupFormat.FULL_ARCHIVE) {
+                                    val tempFile = BackupFileHelper.createTempExportFile(context, fileName)
+                                    withContext(Dispatchers.IO) {
+                                        tempFile.outputStream().use { stream ->
+                                            FullBackupManager.exportFullArchive(
+                                                context = context,
+                                                outputStream = stream,
+                                                appVersion = appVersion,
+                                                includeTempReaderCache = includeTempReaderCache,
+                                                onProgress = { p -> progress = p }
+                                            )
+                                        }
+                                    }
+                                    BackupFileHelper.shareExistingFile(
+                                        context = context,
+                                        file = tempFile,
+                                        fileName = fileName,
+                                        mimeType = mimeType,
+                                        chooserTitle = title
+                                    ).getOrThrow()
+                                } else {
+                                    val content = buildExportContent(
+                                        backupRepo,
+                                        selection,
+                                        format,
+                                        appVersion,
+                                        isEnglish
+                                    )
+                                    BackupFileHelper.shareTextFile(
+                                        context = context,
+                                        fileName = fileName,
+                                        mimeType = mimeType,
+                                        content = content,
+                                        chooserTitle = title
+                                    ).getOrThrow()
+                                }
                             }
                             busy = false
+                            progress = null
                             result.onSuccess {
                                 onDismiss()
                             }.onFailure {
@@ -425,13 +638,7 @@ private fun BackupImportPreviewDialog(
     onConfirm: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    val exportedAtText = remember(doc.exportedAt) {
-        if (doc.exportedAt > 0L) {
-            SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(doc.exportedAt))
-        } else {
-            "-"
-        }
-    }
+    val exportedAtText = remember(doc.exportedAt) { formatTimestamp(doc.exportedAt) }
     AppDialog(
         onDismissRequest = onDismiss,
         title = stringResource(R.string.backup_import_preview_title),
@@ -482,6 +689,145 @@ private fun BackupImportPreviewDialog(
     }
 }
 
+@Composable
+private fun FullBackupImportPreviewDialog(
+    manifest: FullBackupManifest,
+    importing: Boolean,
+    progress: FullBackupProgress?,
+    onConfirm: (restorePrefs: Boolean) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val exportedAtText = remember(manifest.exportedAt) { formatTimestamp(manifest.exportedAt) }
+    var restorePrefs by rememberSaveable { mutableStateOf(manifest.hasPrefs) }
+
+    AppDialog(
+        onDismissRequest = onDismiss,
+        title = stringResource(R.string.backup_full_import_title),
+        confirmText = stringResource(R.string.backup_full_import_confirm),
+        onConfirm = { onConfirm(restorePrefs) },
+        confirmEnabled = !importing,
+        dismissText = stringResource(R.string.common_cancel),
+        onDismiss = onDismiss
+    ) {
+        Text(
+            text = stringResource(R.string.backup_import_preview_time, exportedAtText),
+            style = AppText.body,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (manifest.appVersion.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                text = stringResource(
+                    R.string.backup_full_import_source,
+                    manifest.appVersion,
+                    manifest.dbVersion
+                ),
+                style = AppText.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(
+                R.string.backup_full_import_assets,
+                manifest.readLaterCount,
+                manifest.favoritesCount,
+                manifest.favoriteGroupsCount,
+                manifest.excerptsCount,
+                manifest.aiSummariesCount
+            ),
+            style = AppText.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            text = stringResource(
+                R.string.backup_full_import_offline,
+                manifest.snapshotsCount,
+                manifest.snapshotImageCount,
+                manifest.browseHistoryCount,
+                manifest.searchItemsCount
+            ),
+            style = AppText.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        if (manifest.hasPrefs) {
+            Spacer(Modifier.height(8.dp))
+            BackupModuleOptionRow(
+                checked = restorePrefs,
+                onCheckedChange = { if (!importing) restorePrefs = it },
+                title = stringResource(R.string.backup_full_import_restore_prefs)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        Text(
+            text = stringResource(R.string.backup_full_import_warning),
+            style = AppText.bodySmall,
+            color = MaterialTheme.colorScheme.error
+        )
+        if (importing) {
+            Spacer(Modifier.height(10.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                Text(
+                    text = progress?.let { formatProgressText(it) }
+                        ?: stringResource(R.string.common_loading),
+                    style = AppText.caption,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun formatProgressText(p: FullBackupProgress): String = when (p.stage) {
+    FullBackupProgress.Stage.PREPARING -> stringResource(R.string.backup_progress_preparing)
+    FullBackupProgress.Stage.PACKING_DB -> stringResource(R.string.backup_progress_packing_db)
+    FullBackupProgress.Stage.PACKING_IMAGES -> stringResource(
+        R.string.backup_progress_packing_images,
+        p.current,
+        p.total
+    )
+    FullBackupProgress.Stage.BACKFILLING_IMAGES -> stringResource(
+        R.string.backup_progress_backfilling,
+        p.current,
+        p.total
+    )
+    FullBackupProgress.Stage.EXTRACTING -> stringResource(R.string.backup_progress_extracting, p.current)
+    FullBackupProgress.Stage.VERIFYING_DB -> stringResource(R.string.backup_progress_verifying_db)
+}
+
+private fun mapBackupErrorMessage(context: Context, err: Throwable): String = when (err) {
+    is BackupException.FileTooLarge ->
+        context.getString(R.string.backup_import_error_too_large)
+    is BackupException.UnsupportedDbVersion ->
+        context.getString(
+            R.string.backup_import_error_db_version,
+            err.appVersion.ifBlank { "-" },
+            err.dbVersion
+        )
+    is BackupException.UnsupportedSchemaVersion ->
+        context.getString(R.string.backup_import_error_version, err.version)
+    is BackupException.CorruptedDatabase ->
+        context.getString(R.string.backup_import_error_corrupted)
+    is BackupException.InsufficientStorage ->
+        context.getString(R.string.backup_import_error_storage)
+    is BackupException.InvalidFormat ->
+        context.getString(R.string.backup_import_error_invalid)
+    else ->
+        context.getString(R.string.backup_import_error_failed)
+}
+
+private fun formatTimestamp(ms: Long): String = if (ms > 0L) {
+    SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).format(Date(ms))
+} else {
+    "-"
+}
+
 private suspend fun buildExportContent(
     backupRepo: BackupRepository,
     selection: BackupSelection,
@@ -495,6 +841,7 @@ private suspend fun buildExportContent(
         appVersion = appVersion,
         isEnglish = isEnglish
     )
+    BackupFormat.FULL_ARCHIVE -> error("Full archive uses streaming export")
 }
 
 private fun appVersionName(context: Context): String = runCatching {

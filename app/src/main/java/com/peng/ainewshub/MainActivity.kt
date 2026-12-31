@@ -9,6 +9,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.peng.ainewshub.data.backup.FullBackupManager
 import com.peng.ainewshub.data.net.UpdateDownloadService
 import com.peng.ainewshub.data.net.UpdateDownloadState
 import com.peng.ainewshub.data.net.UpdateDownloader
@@ -82,6 +83,14 @@ class MainActivity : ComponentActivity() {
         // 冷启动外部入口:仅在全新启动时消费,避免旋转重建后重复触发
         if (savedInstanceState == null) {
             pendingClipboardCheck = true
+            FullBackupManager.consumeLastRestoreResult(this)?.let { restoreResult ->
+                val msg = if (restoreResult.success) {
+                    getString(R.string.backup_full_restore_done)
+                } else {
+                    getString(R.string.backup_full_restore_rolled_back)
+                }
+                UiToasts.show(msg)
+            }
             if (intent.getBooleanExtra(EXTRA_OPEN_AI_SERVICE, false)) {
                 openAiServiceRequest = true
             }

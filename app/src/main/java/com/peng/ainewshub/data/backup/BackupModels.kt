@@ -1,7 +1,8 @@
 package com.peng.ainewshub.data.backup
 
-/** 导出产物格式：JSON 供备份与增量恢复，Markdown 供外部笔记库阅读归档。 */
+/** 导出产物格式：完整换机包（.zip，含 DB/离线图片/设置）、轻量 JSON 增量备份、Markdown 笔记归档。 */
 enum class BackupFormat {
+    FULL_ARCHIVE,
     JSON,
     MARKDOWN
 }
@@ -17,12 +18,13 @@ data class BackupSelection(
         get() = includeReadLater || includeFavorites || includeExcerpts || includeAiSummaries
 }
 
-/** 当前设备上四类核心资产的实时条数。 */
+/** 当前设备上核心资产与离线存档的实时条数。 */
 data class BackupAssetCounts(
     val readLater: Int = 0,
     val favorites: Int = 0,
     val excerpts: Int = 0,
-    val aiSummaries: Int = 0
+    val aiSummaries: Int = 0,
+    val snapshots: Int = 0
 ) {
     val total: Int
         get() = readLater + favorites + excerpts + aiSummaries
@@ -138,10 +140,82 @@ data class BackupImportSummary(
         get() = readLaterSkipped + favoritesSkipped + excerptsSkipped + aiSummariesSkipped
 }
 
-/** 备份解析与校验异常（区分体积超限、格式非法与版本过高，便于 UI 给出明确提示）。 */
+/** 完整换机备份包（.zip）的清单元信息，供导入前秒级预览与版本/完整性校验。 */
+data class FullBackupManifest(
+    val app: String = BackupDocument.APP_ID,
+    val formatVersion: Int = CURRENT_FORMAT_VERSION,
+    val appVersion: String = "",
+    val dbVersion: Int = 9,
+    val exportedAt: Long = 0L,
+    val readLaterCount: Int = 0,
+    val favoritesCount: Int = 0,
+    val favoriteGroupsCount: Int = 0,
+    val excerptsCount: Int = 0,
+    val aiSummariesCount: Int = 0,
+    val snapshotsCount: Int = 0,
+    val browseHistoryCount: Int = 0,
+    val searchItemsCount: Int = 0,
+    val snapshotImageCount: Int = 0,
+    val readerCacheCount: Int = 0,
+    val readerCacheImageCount: Int = 0,
+    val hasPrefs: Boolean = true,
+    val hasTranslations: Boolean = false,
+    val hasReaderCache: Boolean = false
+) {
+    companion object {
+        const val CURRENT_FORMAT_VERSION = 1
+    }
+}
+
+/** 完整换机备份中的非敏感偏好与用量载荷（刻意不含 `api_key`）。 */
+data class FullBackupPrefsPayload(
+    val themeMode: String = "System",
+    val fontScale: String = "Standard",
+    val language: String = "SYSTEM",
+    val sourceOrder: List<String> = emptyList(),
+    val searchHistory: List<String> = emptyList(),
+    val summarySeen: Map<String, Long> = emptyMap(),
+    val onboardingDone: Boolean = true,
+    val clipboardLinkDetect: Boolean = false,
+    val autoReaderHosts: Set<String> = emptySet(),
+    val translateEnabled: Boolean = false,
+    val summaryEnabled: Boolean = false,
+    val summaryThinkingEnabled: Boolean = false,
+    val summaryReasoningEffort: String = "DEFAULT",
+    val aiUsageJson: String = ""
+)
+
+/** 完整备份导出 / 恢复过程中的进度事件。 */
+data class FullBackupProgress(
+    val stage: Stage,
+    val current: Int = 0,
+    val total: Int = 0
+) {
+    enum class Stage {
+        PREPARING,
+        PACKING_DB,
+        PACKING_IMAGES,
+        EXTRACTING,
+        VERIFYING_DB,
+        BACKFILLING_IMAGES
+    }
+}
+
+/** 冷启动完成全量恢复后的结果摘要（供重启动进入首页时展示一次性轻提示）。 */
+data class FullRestoreResult(
+    val success: Boolean,
+    val detail: String = ""
+)
+
+/** 备份解析与校验异常（区分体积超限、格式非法、版本过高、数据库损坏与空间不足）。 */
 sealed class BackupException(message: String) : Exception(message) {
     class FileTooLarge(val maxBytes: Int) : BackupException("Backup file exceeds $maxBytes bytes")
     class InvalidFormat(detail: String) : BackupException(detail)
     class UnsupportedSchemaVersion(val version: Int) :
         BackupException("Unsupported backup schema version: $version")
+    class UnsupportedDbVersion(val dbVersion: Int, val appVersion: String = "") :
+        BackupException("Unsupported backup database version: $dbVersion (app=$appVersion)")
+    class CorruptedDatabase(detail: String) : BackupException("Corrupted backup database: $detail")
+    class InsufficientStorage(val requiredBytes: Long, val availableBytes: Long) :
+        BackupException("Insufficient storage: required=$requiredBytes, available=$availableBytes")
 }

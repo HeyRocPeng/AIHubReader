@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONObject
 import java.text.SimpleDateFormat
@@ -87,6 +88,18 @@ class AiUsageStore(context: Context) {
     /** 清空全部用量统计。 */
     suspend fun clear() {
         dataStore.edit { it.remove(KEY_USAGE_JSON) }
+    }
+
+    /** 导出原始用量聚合 JSON 字符串（供全量备份）。 */
+    suspend fun exportRawJson(): String =
+        dataStore.data.first()[KEY_USAGE_JSON].orEmpty()
+
+    /** 恢复原始用量聚合 JSON（校验为合法 JSONObject 后写入）。 */
+    suspend fun restoreRawJson(rawJson: String) {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return
+        val parsed = runCatching { JSONObject(trimmed) }.getOrNull() ?: return
+        dataStore.edit { it[KEY_USAGE_JSON] = parsed.toString() }
     }
 
     companion object {

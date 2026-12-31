@@ -44,19 +44,22 @@ class BackupRepository(
     private val readLaterDao = db.readLaterDao()
     private val excerptDao = db.articleExcerptDao()
     private val summaryDao = db.articleSummaryDao()
+    private val snapshotDao = db.articleSnapshotDao()
 
-    /** 实时观察四类可备份资产的条数，供设置页副标题与导出弹层展示。 */
+    /** 实时观察可备份核心资产与离线存档的条数，供设置页副标题与导出弹层展示。 */
     fun observeAssetCounts(): Flow<BackupAssetCounts> = combine(
         readLaterDao.observeCount(),
         favoriteDao.observeCount(),
         excerptDao.observeCount(),
-        summaryDao.observeCount()
-    ) { readLater, favorites, excerpts, summaries ->
+        summaryDao.observeCount(),
+        snapshotDao.observeReadyCount()
+    ) { readLater, favorites, excerpts, summaries, snapshots ->
         BackupAssetCounts(
             readLater = readLater,
             favorites = favorites,
             excerpts = excerpts,
-            aiSummaries = summaries
+            aiSummaries = summaries,
+            snapshots = snapshots
         )
     }
 

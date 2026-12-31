@@ -1,6 +1,7 @@
 package com.peng.ainewshub
 
 import android.app.Application
+import com.peng.ainewshub.data.backup.FullBackupManager
 import com.peng.ainewshub.data.diagnostics.CrashMarker
 import com.peng.ainewshub.data.diagnostics.DiagnosticsLog
 import com.peng.ainewshub.data.repo.SearchIndexRepository
@@ -22,6 +23,8 @@ class App : Application() {
     override fun onCreate() {
         super.onCreate()
         CrashMarker.install(this)
+        // 须在任何 Room / SearchIndexRepository / AppLocale 初始化之前执行冷启全量恢复替换
+        FullBackupManager.applyPendingRestoreIfNeeded(this)
         DiagnosticsLog.init(this)
         ArchiveDiskCache.init(this)
         SearchIndexRepository.init(this)

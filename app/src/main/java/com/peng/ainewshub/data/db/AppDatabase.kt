@@ -1,10 +1,12 @@
 package com.peng.ainewshub.data.db
 
 import android.content.Context
+import android.os.Build
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.sqlite.db.SupportSQLiteDatabase
+import java.io.File
 
 /**
  * App 数据库 —— 承载浏览历史与收藏(稍后读)。
@@ -67,7 +69,41 @@ abstract class AppDatabase : RoomDatabase() {
         runCatching { openHelper.writableDatabase.execSQL("VACUUM") }
     }
 
+    /**
+     * 导出当前数据库的单文件一致性快照到 [targetFile]（无 WAL/SHM 依赖，可直接打包进 ZIP）。
+     *
+     *  - API 30+（SQLite ≥ 3.27）：直接执行 `VACUUM INTO`，无需停库且自动压缩空闲页碎片；
+     *  - API 24–29 兜底：在独占写事务保护外执行 `PRAGMA wal_checkpoint(TRUNCATE)` 将 WAL 刷入主库后拷贝主文件。
+     */
+    fun exportConsistentCopy(context: Context, targetFile: File) {
+        targetFile.parentFile?.mkdirs()
+        if (targetFile.exists()) targetFile.delete()
+
+        val sqlDb = openHelper.writableDatabase
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val escaped = targetFile.absolutePath.replace("'", "''")
+            val vacuumOk = runCatching {
+                sqlDb.execSQL("VACUUM INTO '$escaped'")
+            }.isSuccess && targetFile.isFile && targetFile.length() > 0L
+            if (vacuumOk) return
+            if (targetFile.exists()) targetFile.delete()
+        }
+
+        // 兜底路径（API 24–29 或 VACUUM INTO 异常）：先 checkpoint WAL 再拷贝主库文件
+        sqlDb.query("PRAGMA wal_checkpoint(TRUNCATE)").use { it.moveToFirst() }
+        val sourceDb = context.applicationContext.getDatabasePath(DB_NAME)
+        check(sourceDb.isFile && sourceDb.length() > 0L) { "Database file not found: ${sourceDb.absolutePath}" }
+        sourceDb.inputStream().use { input ->
+            targetFile.outputStream().use { output ->
+                input.copyTo(output, bufferSize = 64 * 1024)
+                output.flush()
+            }
+        }
+    }
+
     companion object {
+        const val DB_NAME = "ainewshub.db"
+        const val CURRENT_VERSION = 9
         /** v1 → v2:新增收藏表(不影响既有 browse_history 数据)。 */
         private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -264,7 +300,7 @@ abstract class AppDatabase : RoomDatabase() {
                 instance ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
-                    "ainewshub.db"
+                    DB_NAME
                 )
                     .addMigrations(
                         MIGRATION_1_2,
@@ -279,5 +315,16 @@ abstract class AppDatabase : RoomDatabase() {
                     .build()
                     .also { instance = it }
             }
+
+        /**
+         * 关闭并清空单例引用 —— 仅用于冷启全量恢复验证失败时安全回滚数据库文件，
+         * 正常业务代码禁止调用。
+         */
+        internal fun closeAndResetInstance() {
+            synchronized(this) {
+                runCatching { instance?.close() }
+                instance = null
+            }
+        }
     }
 }

@@ -232,6 +232,7 @@ fun WebViewScreen(
     val explainUsageStore = remember { AiUsageStore(context.applicationContext) }
     // 阅读模式正文磁盘缓存(cacheDir/reader_cache/):已读文章二次打开秒开,自动随缓存清理
     val readerCache = remember { ReaderArticleCache(context) }
+    val snapshotImageStore = remember { com.peng.ainewshub.data.repo.SnapshotImageStore.get(context) }
 
     var pageTitle by remember { mutableStateOf(title) }
     // 当前页真实 URL(随导航更新,已剥阅读页哨兵),分享/复制/打开浏览器都用它
@@ -315,7 +316,13 @@ fun WebViewScreen(
     val snapshotJobRef = remember { object { var job: Job? = null } }
     val resumeScrollJobRef = remember { object { var job: Job? = null } }
     val readabilityRef = remember { object { var js: String? = null } }
-    val currentReaderArticleRef = remember { object { var url: String = ""; var article: ReaderArticle? = null } }
+    val currentReaderArticleRef = remember {
+        object {
+            @Volatile var url: String = ""
+            @Volatile var active: Boolean = false
+            var article: ReaderArticle? = null
+        }
+    }
     val pendingInPageCaptureUrls = remember { mutableSetOf<String>() }
     val manualRefreshUrls = remember { mutableSetOf<String>() }
     // 本会话已自动处理或用户手动退出阅读模式的 URL 集合:防退回原页时死循环重进
@@ -521,10 +528,22 @@ fun WebViewScreen(
     /** 将提取或缓存命中的正文套模板渲染到 WebView。 */
     suspend fun loadReaderArticle(web: WebView, targetUrl: String, article: ReaderArticle) {
         currentReaderArticleRef.url = targetUrl
+        currentReaderArticleRef.active = true
         currentReaderArticleRef.article = article
         translateResults = null
         translateMode = TranslateDisplayMode.Bilingual
-        val html = withContext(Dispatchers.Default) { buildReaderHtml(article) }
+        // 存量老收藏/稍后读点开阅读时若尚无离线图片，静默异步补抓一次
+        if (articleSnapshotRepo != null &&
+            articleSnapshotRepo.hasReady(targetUrl) &&
+            !snapshotImageStore.hasPermanentImages(targetUrl)
+        ) {
+            snapshotImageStore.fetchArticleImagesAsync(targetUrl, article.contentHtml, permanent = true)
+        }
+        val html = withContext(Dispatchers.Default) {
+            buildReaderHtml(
+                article.copy(contentHtml = com.peng.ainewshub.data.repo.SnapshotImageStore.stripRedundantSrcset(article.contentHtml))
+            )
+        }
         web.loadDataWithBaseURL(
             targetUrl + READER_SENTINEL,
             html,
@@ -1374,6 +1393,34 @@ fun WebViewScreen(
                             }
                         }
                         webViewClient = object : WebViewClient() {
+                            override fun shouldInterceptRequest(
+                                view: WebView,
+                                request: WebResourceRequest
+                            ): WebResourceResponse? {
+                                if (!currentReaderArticleRef.active) return null
+                                if (!request.method.equals("GET", ignoreCase = true)) return null
+                                val reqUri = request.url ?: return null
+                                val scheme = reqUri.scheme?.lowercase()
+                                if (scheme != "http" && scheme != "https") return null
+                                val reqUrl = reqUri.toString()
+                                val candidates = buildList(2) {
+                                    val rUrl = currentReaderArticleRef.url
+                                    if (rUrl.isNotBlank()) add(rUrl)
+                                    if (entryUrl.isNotBlank() && entryUrl != rUrl) add(entryUrl)
+                                }
+                                val local = snapshotImageStore.findImageFile(candidates, reqUrl) ?: return null
+                                return runCatching {
+                                    WebResourceResponse(
+                                        local.mimeType,
+                                        null,
+                                        200,
+                                        "OK",
+                                        mapOf("Access-Control-Allow-Origin" to "*"),
+                                        java.io.FileInputStream(local.file)
+                                    )
+                                }.getOrNull()
+                            }
+
                             override fun shouldOverrideUrlLoading(
                                 view: WebView,
                                 request: WebResourceRequest
@@ -1415,6 +1462,7 @@ fun WebViewScreen(
                                 (view as? SelectionWebView)?.resetUserScrollFlag()
                                 resumeProgress = null
                                 val isReader = url?.endsWith(READER_SENTINEL) == true
+                                currentReaderArticleRef.active = isReader
                                 if (!isReader) {
                                     // 离开阅读页(点链接/回退/退出):清理翻译状态
                                     translateJobRef.job?.cancel()

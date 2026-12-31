@@ -25,16 +25,16 @@ import com.peng.ainewshub.data.source.ArchiveHttpClient
  *  - WebView Cookie / Web Storage(随浏览累积的站点持久化数据与网页登录态)
  *  - Coil 图片缓存(磁盘 + 内存,经 Coil API 清理并保留目录本身防破坏 DiskLruCache journal)
  *  - 归档数据磁盘缓存 `cacheDir/archives/` 及内存缓存(断网兜底旧数据,清后下次联网重建)
- *  - 阅读模式正文临时缓存 `cacheDir/reader_cache/`、备份导出临时文件 `cacheDir/exports/`、
- *    分享卡片临时图 `cacheDir/share_cards/`、非活跃更新包 `cacheDir/updates/`
+ *  - 阅读模式正文临时缓存 `cacheDir/reader_cache/` 与临时图片缓存 `cacheDir/reader_cache_images/`、
+ *    备份导出临时文件 `cacheDir/exports/`、分享卡片临时图 `cacheDir/share_cards/`、非活跃更新包 `cacheDir/updates/`
  *  - 搜索历史([SettingsStore.clearSearchHistory])
  *
  * 需调用方显式选择才清(有用户价值,误删代价高):
  *  - 翻译缓存 `hn_translations.json` 与进程内副本(译文由 AI 生成,重译要再花 token)
  *  - 浏览历史([BrowseHistoryRepository.clearAll])
  *
- * **不清**:收藏(含分组/标签)、稍后读、AI 总结历史、阅读模式永久正文存档、本地搜索索引、
- * 主题/字号/语言/源顺序等设置、AI 配置与 API key、token 用量统计、诊断日志(`filesDir`)、
+ * **不清**:收藏(含分组/标签)、稍后读、AI 总结历史、阅读模式永久正文存档及永久离线图片(`filesDir/snapshot_images/`)、
+ * 本地搜索索引、主题/字号/语言/源顺序等设置、AI 配置与 API key、token 用量统计、诊断日志(`filesDir`)、
  * 正在下载或待安装的应用内更新包(`cacheDir/updates/` 在 Downloading / Done 态保护性跳过)。
  *
  * 每个清理点均独立 runCatching 吞异常 —— 单点失败不阻断其余清理(各源互不依赖)。

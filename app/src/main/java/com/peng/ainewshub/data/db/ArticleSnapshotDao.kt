@@ -55,6 +55,18 @@ interface ArticleSnapshotDao {
     @Query("SELECT cleanUrl FROM article_snapshots")
     suspend fun getAllCleanUrls(): List<String>
 
+    /** 统计已就绪永久离线正文篇数（供全量备份摘要与 manifest 展示）。 */
+    @Query("SELECT COUNT(*) FROM article_snapshots WHERE status = 1")
+    suspend fun countReady(): Int
+
+    /** 观察已就绪永久离线正文篇数。 */
+    @Query("SELECT COUNT(*) FROM article_snapshots WHERE status = 1")
+    fun observeReadyCount(): Flow<Int>
+
+    /** 读取全部已就绪永久离线正文的 cleanUrl（不加载 contentHtml，供离线图片补抓调度）。 */
+    @Query("SELECT cleanUrl FROM article_snapshots WHERE status = 1")
+    suspend fun getReadyCleanUrls(): List<String>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(entity: ArticleSnapshotEntity)
 

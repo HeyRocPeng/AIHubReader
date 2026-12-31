@@ -31,4 +31,8 @@ interface SearchItemDao {
     /** 清理 [before] 之前的旧索引(低频抽样调用,见 SearchIndexRepository)。 */
     @Query("DELETE FROM search_items WHERE indexedAt < :before")
     suspend fun pruneBefore(before: Long)
+
+    /** 本地搜索索引总条数（供全量备份摘要展示）。 */
+    @Query("SELECT COUNT(*) FROM search_items")
+    suspend fun count(): Int
 }

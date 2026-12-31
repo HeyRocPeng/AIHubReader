@@ -26,6 +26,7 @@ object BackupFileHelper {
     fun defaultFileName(format: BackupFormat, nowMillis: Long = System.currentTimeMillis()): String {
         val stamp = SimpleDateFormat("yyyyMMdd-HHmm", Locale.US).format(Date(nowMillis))
         return when (format) {
+            BackupFormat.FULL_ARCHIVE -> "ainewshub-full-backup-$stamp.zip"
             BackupFormat.JSON -> "ainewshub-backup-$stamp.json"
             BackupFormat.MARKDOWN -> "ainewshub-export-$stamp.md"
         }
@@ -33,8 +34,43 @@ object BackupFileHelper {
 
     /** 对应 SAF CreateDocument / 系统分享的 MIME 类型。 */
     fun mimeTypeOf(format: BackupFormat): String = when (format) {
+        BackupFormat.FULL_ARCHIVE -> "application/zip"
         BackupFormat.JSON -> "application/json"
         BackupFormat.MARKDOWN -> "text/markdown"
+    }
+
+    /** 在 `cacheDir/exports/` 创建临时导出文件并清理过旧文件（供流式写 ZIP 后系统分享）。 */
+    suspend fun createTempExportFile(context: Context, fileName: String): File =
+        withContext(Dispatchers.IO) {
+            val dir = File(context.cacheDir, EXPORTS_DIR).apply { mkdirs() }
+            pruneOldExports(dir)
+            File(dir, fileName).apply { if (exists()) delete() }
+        }
+
+    /** 通过 `FileProvider` 将已落盘的导出文件拉起系统分享面板。 */
+    fun shareExistingFile(
+        context: Context,
+        file: File,
+        fileName: String,
+        mimeType: String,
+        chooserTitle: String
+    ): Result<Unit> = runCatching {
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_TITLE, fileName)
+            clipData = ClipData.newRawUri(fileName, uri)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, chooserTitle).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        context.startActivity(chooser)
     }
 
     /** 将 UTF-8 文本写入 SAF 授权的 [uri]。 */

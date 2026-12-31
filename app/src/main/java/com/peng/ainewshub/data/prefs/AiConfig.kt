@@ -230,6 +230,41 @@ class AiConfigStore(context: Context) {
         }
     }
 
+    /** 非敏感 AI 偏好快照（刻意不包含 `apiKey`，供全量备份安全导出与恢复）。 */
+    data class NonSecretSnapshot(
+        val translateEnabled: Boolean = false,
+        val summaryEnabled: Boolean = false,
+        val summaryThinkingEnabled: Boolean = false,
+        val summaryReasoningEffort: AiReasoningEffort = AiReasoningEffort.DEFAULT
+    )
+
+    /** 导出 AI 开关与思考参数，绝不读取或暴露 API Key。 */
+    suspend fun exportNonSecretSnapshot(): NonSecretSnapshot {
+        migrateLegacyIfNeeded()
+        val prefs = dataStore.data.first()
+        return NonSecretSnapshot(
+            translateEnabled = prefs[KEY_TRANSLATE_ENABLED] ?: false,
+            summaryEnabled = prefs[KEY_SUMMARY_ENABLED] ?: false,
+            summaryThinkingEnabled = prefs[KEY_SUMMARY_THINKING_ENABLED] ?: false,
+            summaryReasoningEffort = prefs[KEY_SUMMARY_REASONING_EFFORT]?.let { name ->
+                AiReasoningEffort.entries.firstOrNull { it.name == name }
+            } ?: AiReasoningEffort.DEFAULT
+        )
+    }
+
+    /** 恢复 AI 开关与思考参数，绝不覆盖或清空本机已填写的 API Key。 */
+    suspend fun restoreNonSecretSnapshot(snapshot: NonSecretSnapshot) {
+        dataStore.edit { prefs ->
+            prefs[KEY_MIGRATED] = true
+            prefs[KEY_PROVIDER] = AiProvider.DEEPSEEK.name
+            prefs[KEY_MODEL] = AiConfig.DEFAULT_MODEL
+            prefs[KEY_TRANSLATE_ENABLED] = snapshot.translateEnabled
+            prefs[KEY_SUMMARY_ENABLED] = snapshot.summaryEnabled
+            prefs[KEY_SUMMARY_THINKING_ENABLED] = snapshot.summaryThinkingEnabled
+            prefs[KEY_SUMMARY_REASONING_EFFORT] = snapshot.summaryReasoningEffort.name
+        }
+    }
+
     /** 旧翻译配置一次性迁移:仅带入 API Key 与翻译开关。 */
     private suspend fun migrateLegacyIfNeeded() {
         if (dataStore.data.first()[KEY_MIGRATED] == true) return
